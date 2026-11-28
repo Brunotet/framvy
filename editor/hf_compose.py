@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 from .config import ROOT
-from . import mapdata
+from . import mapdata, maps_hf
 
 SHADERS = {"domain-warp", "ridged-burn", "whip-pan", "sdf-iris", "ripple-waves", "gravitational-lens",
            "cinematic-zoom", "chromatic-split", "swirl-vortex", "thermal-distortion",
@@ -162,36 +162,43 @@ def build(timeline: dict, project: Path) -> Path:
                 L.append(f'tl.fromTo("#{sid}-fz",{{scale:1}},{{scale:{1 + fz["amount"]:.3f},duration:{_f(min(0.9, max(0.4, st + dur - t0 - 0.05)))},ease:"power2.out"}},{_f(t0)});')
         elif vis["type"] == "map" and map_defs:
             cs = mapdata.world()["countries"]
-            idx = vis["idx"]
-            tgt = mapdata.view_for(idx, aspect)
-            start_v = map_last or mapdata.wide_view(aspect)
-            drift = [tgt[0] + tgt[2] * 0.03, tgt[1] + tgt[3] * 0.03, tgt[2] * 0.94, tgt[3] * 0.94]
-            vb = lambda v: " ".join(str(round(x, 1)) for x in v)
-            uses = "".join(f'<use href="#mc{k}" class="land"/>' for k in range(len(cs)) if k != idx)
-            content.append(f'<div class="vis"><svg class="mapsvg" id="{sid}-map" viewBox="{vb(start_v)}" preserveAspectRatio="xMidYMid slice">'
-                           f'<rect x="-4000" y="-4000" width="10000" height="10000" fill="#a9cde4"/>{uses}'
-                           f'<use href="#mc{idx}" class="hot" id="{sid}-hot"/></svg></div>')
-            fly = min(1.15, max(0.5, dur * 0.55))
-            L.append(f'tl.fromTo("#{sid}-map",{{attr:{{viewBox:"{vb(start_v)}"}}}},{{attr:{{viewBox:"{vb(tgt)}"}},duration:{_f(fly)},ease:"power3.inOut"}},{_f(st)});')
-            if dur - fly > 0.2:
-                L.append(f'tl.to("#{sid}-map",{{attr:{{viewBox:"{vb(drift)}"}},duration:{_f(dur - fly)},ease:"none"}},{_f(st + fly)});')
-            L.append(f'tl.fromTo("#{sid}-hot",{{fill:"#8fc77a"}},{{fill:"#e5383b",duration:0.5,ease:"power2.out"}},{_f(st + fly * 0.5)});')
-            map_last = drift if dur - fly > 0.2 else tgt
-            if vis.get("flag"):
-                ff = mapdata.flag_file(idx)
-                if ff:
-                    rel = _copy_asset(ff.resolve().as_uri(), assets, seen)
-                    nm = html.escape({"United States of America": "USA", "United Kingdom": "UK", "United Arab Emirates": "UAE"}.get(cs[idx]["n"], cs[idx]["n"]))
-                    content.append(f'<div class="flagbadge" id="{sid}-flag"><img src="{rel}"><span>{nm}</span></div>')
-                    L.append(f'tl.fromTo("#{sid}-flag",{{autoAlpha:0,scale:.4,y:30}},{{autoAlpha:1,scale:1,y:0,duration:.4,ease:"back.out(2.2)"}},{_f(st + fly * 0.6)});')
-            for q, nm_ in enumerate(vis.get("icons") or []):
-                svg = mapdata.icon_svg(nm_)
-                if not svg:
-                    continue
-                side = "l" if q % 2 == 0 else "r"
-                content.append(f'<div class="icobadge {side}" id="{sid}-ico{q}">{svg}</div>')
-                L.append(f'tl.fromTo("#{sid}-ico{q}",{{autoAlpha:0,scale:.2,rotation:-12}},{{autoAlpha:1,scale:1,rotation:0,duration:.45,ease:"back.out(2.4)"}},{_f(st + fly * 0.7 + q * 0.35)});')
-                L.append(f'tl.to("#{sid}-ico{q}",{{y:-14,duration:1.4,ease:"sine.inOut",yoyo:true,repeat:{max(0, int(dur / 1.4) - 1)}}},{_f(st + fly * 0.7 + q * 0.35 + 0.45)});')
+            mh = maps_hf.render(sid=sid, vis=vis, idx=vis.get("idx"), cs=cs, W=W, H=H, layout=layout, framed=framed, st=st, dur=dur,
+                                start_v=map_last, aspect=aspect, copy_asset=lambda u_: _copy_asset(u_, assets, seen), uc=uc)
+            if mh:   # map inside the 16:9 frame (+ city pins); see editor/maps_hf.py
+                content.extend(mh["html"])
+                L.extend(mh["js"])
+                map_last = mh["last"]
+            else:    # legacy full-screen country map (unframed layouts without cities)
+                idx = vis["idx"]
+                tgt = mapdata.view_for(idx, aspect)
+                start_v = map_last or mapdata.wide_view(aspect)
+                drift = [tgt[0] + tgt[2] * 0.03, tgt[1] + tgt[3] * 0.03, tgt[2] * 0.94, tgt[3] * 0.94]
+                vb = lambda v: " ".join(str(round(x, 1)) for x in v)
+                uses = "".join(f'<use href="#mc{k}" class="land"/>' for k in range(len(cs)) if k != idx)
+                content.append(f'<div class="vis"><svg class="mapsvg" id="{sid}-map" viewBox="{vb(start_v)}" preserveAspectRatio="xMidYMid slice">'
+                               f'<rect x="-4000" y="-4000" width="10000" height="10000" fill="#a9cde4"/>{uses}'
+                               f'<use href="#mc{idx}" class="hot" id="{sid}-hot"/></svg></div>')
+                fly = min(1.15, max(0.5, dur * 0.55))
+                L.append(f'tl.fromTo("#{sid}-map",{{attr:{{viewBox:"{vb(start_v)}"}}}},{{attr:{{viewBox:"{vb(tgt)}"}},duration:{_f(fly)},ease:"power3.inOut"}},{_f(st)});')
+                if dur - fly > 0.2:
+                    L.append(f'tl.to("#{sid}-map",{{attr:{{viewBox:"{vb(drift)}"}},duration:{_f(dur - fly)},ease:"none"}},{_f(st + fly)});')
+                L.append(f'tl.fromTo("#{sid}-hot",{{fill:"#8fc77a"}},{{fill:"#e5383b",duration:0.5,ease:"power2.out"}},{_f(st + fly * 0.5)});')
+                map_last = drift if dur - fly > 0.2 else tgt
+                if vis.get("flag"):
+                    ff = mapdata.flag_file(idx)
+                    if ff:
+                        rel = _copy_asset(ff.resolve().as_uri(), assets, seen)
+                        nm = html.escape({"United States of America": "USA", "United Kingdom": "UK", "United Arab Emirates": "UAE"}.get(cs[idx]["n"], cs[idx]["n"]))
+                        content.append(f'<div class="flagbadge" id="{sid}-flag"><img src="{rel}"><span>{nm}</span></div>')
+                        L.append(f'tl.fromTo("#{sid}-flag",{{autoAlpha:0,scale:.4,y:30}},{{autoAlpha:1,scale:1,y:0,duration:.4,ease:"back.out(2.2)"}},{_f(st + fly * 0.6)});')
+                for q, nm_ in enumerate(vis.get("icons") or []):
+                    svg = mapdata.icon_svg(nm_)
+                    if not svg:
+                        continue
+                    side = "l" if q % 2 == 0 else "r"
+                    content.append(f'<div class="icobadge {side}" id="{sid}-ico{q}">{svg}</div>')
+                    L.append(f'tl.fromTo("#{sid}-ico{q}",{{autoAlpha:0,scale:.2,rotation:-12}},{{autoAlpha:1,scale:1,rotation:0,duration:.45,ease:"back.out(2.4)"}},{_f(st + fly * 0.7 + q * 0.35)});')
+                    L.append(f'tl.to("#{sid}-ico{q}",{{y:-14,duration:1.4,ease:"sine.inOut",yoyo:true,repeat:{max(0, int(dur / 1.4) - 1)}}},{_f(st + fly * 0.7 + q * 0.35 + 0.45)});')
         elif vis["type"] == "text":
             words = (vis.get("text") or "").split()
             n = len(" ".join(words))
@@ -245,6 +252,8 @@ def build(timeline: dict, project: Path) -> Path:
         for j, p in enumerate(sc.get("popups", [])):
             pid = f"p{i + 1}_{j + 1}"
             top = {"top": "18%", "center": "44%", "bottom": "66%"}.get(p["position"], "44%")
+            if framed and sc["visual"]["type"] == "map" and top == "44%":
+                top = "21%"   # keep pop-ups (e.g. a year badge) off the map frame so they never cover pins
             popup_html.append(f'<div class="pwrap" style="top:{top}"><div class="popup" id="{pid}" style="background:{p["color"]}">{html.escape(p["text"])}</div></div>')
             at, pd = p["at"], p["duration"]
             if p["style"] == "stamp":
@@ -347,6 +356,7 @@ html,body{{width:{W}px;height:{H}px;overflow:hidden;background:#000;font-family:
 .frame{{position:absolute;left:{(100 - float(layout.get("frame_w", 96))) / 2}%;width:{layout.get("frame_w", 96)}%;top:{layout.get("frame_top", 33)}%;aspect-ratio:16/9;overflow:hidden;border-radius:28px;border:4px solid #111;box-shadow:0 10px 0 #111;background:#fff}}
 .frame .vimg{{width:100%;height:100%;display:block}}
 .fz{{width:100%;height:100%}}
+{maps_hf.css(H, layout)}
 .hdr{{position:absolute;left:6%;right:6%;top:{layout.get("header_top", 9)}%;text-align:center;font-weight:900;line-height:1.14;font-size:{round(H * float(header.get("size_pct", 0.034)))}px;color:#111;z-index:44}}
 .cap.word .cw{{background:none;color:#111;-webkit-text-stroke:0;paint-order:normal;padding:0 .14em;text-shadow:none;box-shadow:none;border:none}}
 .vig,.grain,.bar{{position:absolute;pointer-events:none;z-index:50}}
