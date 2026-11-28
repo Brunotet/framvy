@@ -75,7 +75,7 @@ def main(argv):
         c[5] = 0 if i < 150 else 1 if i < 600 else 2   # rank: 0 world city, 1 major, 2 regional
     OUT.parent.mkdir(exist_ok=True)
     OUT.write_text(json.dumps({"v": 1, "src": "Natural Earth populated places (public domain) + a few hand-added places",
-                               "aliases": ALIASES, "cities": out}, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
+                               "aliases": ALIASES, "extra": [e[0] for e in EXTRA], "cities": out}, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
     print("cities", len(out), OUT.stat().st_size, "bytes")
 
 
