@@ -256,7 +256,7 @@ def merge_close(cities: list[dict], dist: float = 1.0) -> list[dict]:
     return out
 
 
-def view_for_points(pts: list[tuple[float, float]], aspect: float, pad: float = 1.7, min_w: float = 70.0, max_w: float = 1700.0):
+def view_for_points(pts: list[tuple[float, float]], aspect: float, pad: float = 2.0, min_w: float = 70.0, max_w: float = 1700.0):
     """viewBox [x, y, w, h] framing projected points (one point = a fixed regional zoom, several = padded bbox)."""
     xs, ys = [p[0] for p in pts], [p[1] for p in pts]
     x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
