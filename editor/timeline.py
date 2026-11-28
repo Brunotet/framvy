@@ -109,12 +109,26 @@ def compile_job(job: Job, profile: dict, workdir: Path, ctx: Ctx):
         elif v.type == "none":
             vis = {"type": "none"}
         mp = None
-        if s.map and s.map.get("place") and feats.get("maps", True):
+        _mp = s.map if isinstance(s.map, dict) else {}
+        _extra = getattr(s, "model_extra", None) or {}
+        _cities_in = _mp.get("cities") or _extra.get("cities")          # list of city names from the builder
+        _kind = str(_mp.get("place_kind") or _extra.get("place_kind") or "").lower()   # country | city | region
+        if (_mp.get("place") or _cities_in) and feats.get("maps", True):
             from . import mapdata
-            mi = mapdata.find(str(s.map["place"]))
-            if mi is not None:
-                mp = {"type": "map", "idx": mi, "place": str(s.map["place"]), "flag": bool(s.map.get("flag", True)),
-                      "icons": [str(x) for x in (s.map.get("icons") or [])][:2]}
+            mi = mapdata.find(str(_mp["place"])) if _mp.get("place") else None
+            cities = []
+            if _kind not in ("country", "region"):
+                cities = mapdata.cities_from_names(_cities_in if isinstance(_cities_in, list) else [_cities_in] if _cities_in else [])
+                if not cities and _kind in ("", "city") and _mp:   # fallback: well-known city names in the narration
+                    cities = mapdata.cities_in_text(s.text or "")
+            if mi is None and cities:
+                mi = mapdata.country_of_city(cities[0])
+            if mi is not None or cities:
+                mp = {"type": "map", "idx": mi, "place": str(_mp.get("place") or (cities[0]["name"] if cities else "")),
+                      "flag": bool(_mp.get("flag", True)), "icons": [str(x) for x in (_mp.get("icons") or [])][:2]}
+                if cities:
+                    mp["cities"] = cities
+                    mp["flag"] = bool(_mp.get("flag", False)) if "flag" in _mp else False   # a city pin replaces the country flag badge unless asked
         if mp:
             vis = mp
         motion = v.motion or (mot_default if mot_default != "auto" else MOTIONS[i % len(MOTIONS)])
