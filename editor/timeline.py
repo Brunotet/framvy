@@ -19,6 +19,8 @@ from .captions import build_chunks, words_from_scenes
 from .config import ROOT, resolve_format
 from .schema import Job
 from . import sfxbank
+
+SFX_MAX_NUDGE = 0.6   # seconds a content sound may be pushed away from its cue to dodge a spoken word
 from .util import Ctx, probe_duration
 
 MOTIONS = ["zoom_in", "pan_left", "zoom_out", "pan_right", "push", "float"]
@@ -198,10 +200,13 @@ def compile_job(job: Job, profile: dict, workdir: Path, ctx: Ctx):
         at = float(cue["at"])
         if cue["kind"] == "content":
             at = max(at, whoosh_end.get(cue["scene"], 0.0))          # never stack on the transition whoosh
+            wanted = at
             for _ in range(2):                                        # never land inside a spoken word
                 for w in words:
                     if w["start"] - 0.02 <= at < w["end"] - 0.05:
                         at = w["end"] + 0.03
+            if at - wanted > SFX_MAX_NUDGE:   # continuous speech: the nudge cascades word by word to the next pause
+                at = wanted                   # keep the cue where it was asked for (hf_compose ducks it under speech)
         align = m["align"] if name in ("whoosh", "riser") else cue.get("align", "onset")
         anchor = {"peak": m["peak"], "end": m["active_end"]}.get(align, m["onset"])
         start = max(0.0, at - anchor)
