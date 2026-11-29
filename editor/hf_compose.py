@@ -18,22 +18,23 @@ from . import mapdata, maps_hf
 # ======================================================================================================
 # AUDIO TUNING BLOCK: every volume of the sound track lives here. HyperFrames plays and mixes all audio
 # (<audio> tags + data-volume + data-automation lanes + a master bus); nothing is premixed with ffmpeg.
+# Sound effects sit ~4.5 dB above the old mix and music ~3.5 dB below it (sfx > music bed, both < voice).
 # Linear volumes: 1.0 = unity, 0.5 = -6 dB, 0.25 = -12 dB, 0.1 = -20 dB.
 # ======================================================================================================
 VOICE_VOL = 1.0                  # voice-over (times the job's voiceover.gain)
-MUSIC_OPEN_BELOW_VOICE_DB = -9   # music level in the pauses, relative to the voice's mean level (auto-leveled)
-MUSIC_DUCK_DB = 9                # extra dip while the voice speaks -> ducked music sits about -18 dB under the voice
-MUSIC_VOL_FALLBACK = 0.25        # data-volume of the bed when levels cannot be measured (no ffmpeg)
-MUSIC_VOL_MIN, MUSIC_VOL_MAX = 0.08, 0.60
-MUSIC_VOL_NO_VOICE = 0.45        # bed volume when the video has no voice-over at all
+MUSIC_OPEN_BELOW_VOICE_DB = -12.5  # music level in the pauses, relative to the voice's mean level (auto-leveled)
+MUSIC_DUCK_DB = 8.5              # extra dip while the voice speaks -> ducked music sits about -21 dB under the voice
+MUSIC_VOL_FALLBACK = 0.17        # data-volume of the bed when levels cannot be measured (no ffmpeg)
+MUSIC_VOL_MIN, MUSIC_VOL_MAX = 0.055, 0.42
+MUSIC_VOL_NO_VOICE = 0.31        # bed volume when the video has no voice-over at all
 DUCK_ATTACK, DUCK_RELEASE = 0.25, 0.70   # seconds: music goes down just BEFORE a phrase, comes back after it
 DUCK_MERGE_GAP = 1.0             # speech separated by less than this keeps the music ducked (no pumping)
 MUSIC_FADE_IN, MUSIC_FADE_OUT, MUSIC_LOOP_FADE = 0.6, 1.0, 0.15
 SFX_VOL = {                      # per-sound level (all clips are pre-leveled to about -16 dB mean in assets/sfx)
-    "whoosh": 0.22, "impact": 0.30, "pop": 0.30, "click": 0.28, "ding": 0.28, "heartbeat": 0.30, "paper": 0.25,
-    "coins": 0.25, "cash_register": 0.28, "shutter": 0.30, "crowd": 0.22, "riser": 0.20, "buzzer": 0.22, "cheer": 0.22,
+    "whoosh": 0.37, "impact": 0.50, "pop": 0.50, "click": 0.47, "ding": 0.47, "heartbeat": 0.50, "paper": 0.42,
+    "coins": 0.42, "cash_register": 0.47, "shutter": 0.50, "crowd": 0.37, "riser": 0.34, "buzzer": 0.37, "cheer": 0.37,
 }
-SFX_VOL_DEFAULT = 0.25
+SFX_VOL_DEFAULT = 0.42
 SFX_UNDER_SPEECH = 0.75          # extra factor for a sound that starts while the voice is speaking
 SFX_CUT_FADE = 0.08              # fade-out (s) for a sound that is cut short by its scene
 MASTER_TRUEPEAK_DB = -1.5        # delivery ceiling (dBTP) of the master bus; lookahead/release below
