@@ -113,6 +113,10 @@ def main(argv=None) -> int:
                 shutil.copy(silent, final)            # the HyperFrames render already carries the finished mix
             else:
                 mux(silent, legacy_audio(), final, timeline["duration"])
+            from .mastering import master_video
+            mastered = master_video(final, final.with_name("mastered_" + final.name))
+            if mastered != final:
+                shutil.move(str(mastered), str(final))
             result.update(status="ok", video_path=str(final), duration=timeline["duration"])
             if raw.get("presigned_put_url") and not skip_upload:
                 print("[4/4] uploading to R2 (presigned URL)", flush=True)

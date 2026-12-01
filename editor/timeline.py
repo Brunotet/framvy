@@ -63,6 +63,9 @@ def compile_job(job: Job, profile: dict, workdir: Path, ctx: Ctx):
         voice_path = fetch(job.voiceover.url, job.voiceover.path, assets_dir, ctx)
         if not voice_path:
             ctx.warn("voiceover could not be fetched; rendering without it")
+    if voice_path:
+        from .mastering import clean_voice
+        voice_path = clean_voice(Path(voice_path), Path(voice_path).with_name("voice_clean.wav"))
     voice_dur = probe_duration(voice_path) if voice_path else 0.0
 
     music_cfg = {**(profile.get("music") or {})}
