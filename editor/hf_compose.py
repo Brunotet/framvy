@@ -31,11 +31,11 @@ DUCK_ATTACK, DUCK_RELEASE = 0.25, 0.70   # seconds: music goes down just BEFORE 
 DUCK_MERGE_GAP = 1.0             # speech separated by less than this keeps the music ducked (no pumping)
 MUSIC_FADE_IN, MUSIC_FADE_OUT, MUSIC_LOOP_FADE = 0.6, 1.0, 0.15
 SFX_VOL = {                      # per-sound level (all clips are pre-leveled to about -16 dB mean in assets/sfx)
-    "whoosh": 0.37, "impact": 0.50, "pop": 0.50, "click": 0.47, "ding": 0.47, "heartbeat": 0.50, "paper": 0.42,
-    "coins": 0.42, "cash_register": 0.47, "shutter": 0.50, "crowd": 0.37, "riser": 0.34, "buzzer": 0.37, "cheer": 0.37,
+    "whoosh": 0.46, "impact": 0.62, "pop": 0.62, "click": 0.58, "ding": 0.58, "heartbeat": 0.62, "paper": 0.52,
+    "coins": 0.52, "cash_register": 0.58, "shutter": 0.62, "crowd": 0.46, "riser": 0.42, "buzzer": 0.46, "cheer": 0.46,
 }
-SFX_VOL_DEFAULT = 0.42
-SFX_UNDER_SPEECH = 0.75          # extra factor for a sound that starts while the voice is speaking
+SFX_VOL_DEFAULT = 0.52
+SFX_UNDER_SPEECH = 0.92          # extra factor for a sound that starts while the voice is speaking
 SFX_CUT_FADE = 0.08              # fade-out (s) for a sound that is cut short by its scene
 MASTER_TRUEPEAK_DB = -1.5        # delivery ceiling (dBTP) of the master bus; lookahead/release below
 MASTER_LOOKAHEAD_MS, MASTER_RELEASE_MS = 3, 80
@@ -359,6 +359,12 @@ def build(timeline: dict, project: Path) -> Path:
         scene_html.append(
             f'<div class="scene clip" id="{sid}" data-start="{_f(st)}" data-duration="{_f(dur)}" data-track-index="0"{style}>'
             f'<div class="scene-inner">{"".join(inner)}<div class="scene-content">{"".join(content)}</div></div></div>')
+
+        # map badges (flag, icons, city pins) must vanish when their scene ends: GSAP sets visibility:visible on them,
+        # which would keep them on screen over the next scene even though the scene itself is hidden.
+        if vis["type"] == "map":
+            L.append(f'tl.to("#{sid} .flagbadge, #{sid} .icobadge, #{sid} .pin, #{sid} .pinlbl",{{autoAlpha:0,duration:.12,ease:"none"}},{_f(max(st, en - 0.06))});')
+            L.append(f'tl.set("#{sid} .flagbadge, #{sid} .icobadge, #{sid} .pin, #{sid} .pinlbl",{{autoAlpha:0}},{_f(en + 0.08)});')
 
         # visibility toggles (non-anchors) + entry transition
         if i not in anchors:
