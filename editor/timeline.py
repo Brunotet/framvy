@@ -171,6 +171,10 @@ def compile_job(job: Job, profile: dict, workdir: Path, ctx: Ctx):
             if not picked and auto and popups:
                 picked = {"kind": "content", "name": "pop", "query": "pop", "at": popups[0]["at"], "scene": i,
                           "until": s.end, "align": "onset", "gain": sfx_gain}
+            if not picked and auto:   # every scene gets one content sound (the hook always): keyword guess, else a gentle rotation
+                nm = ("impact" if i == 0 else None) or sfxbank.guess_from_text(s.text) or sfxbank.FALLBACK_CYCLE[i % len(sfxbank.FALLBACK_CYCLE)]
+                picked = {"kind": "content", "name": nm, "query": nm, "at": s.start + (0.05 if i == 0 else 0.12), "scene": i,
+                          "until": s.end, "align": "onset", "gain": sfx_gain}
             if picked:
                 sfx_cues.append(picked)
 

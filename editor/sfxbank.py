@@ -60,6 +60,12 @@ WORDS = {
     "crowd": "crowd", "murmur": "crowd", "gasp": "crowd", "audience": "crowd", "chatter": "crowd", "shock": "crowd",
     "riser": "riser", "rise": "riser", "build": "riser", "buildup": "riser", "swell": "riser", "upward": "riser",
     "buzzer": "buzzer", "wrong": "buzzer", "error": "buzzer", "fail": "buzzer", "incorrect": "buzzer",
+    "sparkle": "ding", "glitter": "ding", "shine": "ding", "twinkle": "ding", "glass": "ding", "clink": "ding",
+    "clang": "impact", "metal": "impact", "hammer": "impact", "knock": "impact", "door": "impact", "stomp": "impact",
+    "footsteps": "click", "footstep": "click", "step": "click", "pen": "click", "clock": "click", "typing": "click",
+    "keyboard": "click", "switch": "click", "lock": "click", "horn": "buzzer", "alarm": "buzzer", "siren": "buzzer",
+    "rustle": "paper", "scroll": "paper", "magazine": "paper", "newspaper": "paper", "tear": "paper",
+    "ship": "whoosh", "wind": "whoosh", "fly": "whoosh", "zoom": "whoosh", "throw": "whoosh",
     "cheer": "cheer", "applause": "cheer", "clap": "cheer", "win": "cheer", "celebrate": "cheer", "victory": "cheer",
 }
 
@@ -80,6 +86,19 @@ def resolve(query: str | None) -> str | None:
     for tok in q.split():
         if tok in WORDS:
             return WORDS[tok]
+    return None
+
+
+# words in the narration that justify a quiet content sound when the planner gave none (never the big dramatic ones)
+_TEXT_HINTS = {"coins", "cash_register", "paper", "shutter", "ding", "click", "pop"}
+FALLBACK_CYCLE = ["pop", "click", "ding", "click", "pop", "impact"]
+
+
+def guess_from_text(text: str | None) -> str | None:
+    for tok in re.findall(r"[a-z0-9]+", (text or "").lower()):
+        nm = WORDS.get(tok)
+        if nm in _TEXT_HINTS and tok not in ("page", "build", "select", "ui", "tap", "step", "pen", "lock", "switch"):
+            return nm
     return None
 
 
