@@ -93,7 +93,7 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: pw-${{ runner.os }}-${{ hashFiles('requirements.txt') }}
-      - name: Install Chromium (retries: the Ubuntu mirrors sometimes drop connections)
+      - name: Install Chromium with retries
         run: |
           for i in 1 2 3 4; do
             python -m playwright install --with-deps chromium && exit 0
