@@ -1,0 +1,57 @@
+name: voice-test
+# Manual test of the two-voice narration (Chatterbox on Modal + Kokoro on the runner). Uploads the wav.
+on:
+  workflow_dispatch:
+    inputs:
+      kokoro_voice:
+        default: "am_michael"
+        required: false
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: ffmpeg
+        run: command -v ffmpeg || (sudo apt-get update -q && sudo apt-get install -y --no-install-recommends ffmpeg)
+      - run: pip install -r requirements.txt
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/kokoro
+          key: kokoro-onnx-v1.0
+      - name: Two-voice narration
+        env:
+          MODAL_TTS_URL: ${{ secrets.MODAL_TTS_URL }}
+          KOKORO_VOICE: ${{ inputs.kokoro_voice }}
+        run: |
+          python - <<'PY'
+          import json, pathlib, sys
+          sys.path.insert(0, ".")
+          from editor.schema import Voiceover
+          from editor.voice import narrate
+          segs = [
+            {"speaker": "A", "text": "Ten thousand steps a day. Everybody knows that."},
+            {"speaker": "main", "text": "And who told everybody? I know you are skeptical. Let us see where it all started."},
+            {"speaker": "main", "text": "In nineteen sixty four, a Japanese company sold a pedometer called the ten thousand steps meter."},
+            {"speaker": "A", "text": "Wait. So it was a slogan?"},
+            {"speaker": "main", "text": "A slogan. Follow for more."},
+          ]
+          script = " ".join(s["text"] for s in segs)
+          vo = Voiceover(script=script, voice="zin", segments=segs)
+          beats = [{"text": segs[0]["text"]}, {"text": segs[1]["text"]}, {"text": segs[2]["text"]}, {"text": segs[3]["text"]}, {"text": segs[4]["text"]}]
+          out = pathlib.Path("vt"); out.mkdir(exist_ok=True)
+          r = narrate(script, beats, vo, out)
+          print(json.dumps({"note": r["timing_note"], "beats": [(round(b["start"],2), round(b["end"],2)) for b in r["beats"]], "n_words": len(r["words"])}, indent=1))
+          PY
+          ffprobe -v error -show_entries format=duration -of csv=p=0 vt/voice.wav
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: voice-test
+          path: vt/voice.wav

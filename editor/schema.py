@@ -28,6 +28,12 @@ class Voiceover(_Base):
     pause_after_ms: Optional[list] = None
     exaggerations: Optional[list] = None
     strict_short_sentences: bool = False
+    # TWO VOICES: [{"speaker": "A"|"main", "text": "..."}]. "main" lines go to Chatterbox (Modal), "A" lines to Kokoro
+    # (free, open source, runs on the runner's CPU). The texts joined with a space must equal `script`.
+    segments: Optional[list] = None
+    kokoro_voice: Optional[str] = None      # e.g. "am_michael", "af_heart" (default: env KOKORO_VOICE or am_michael)
+    kokoro_speed: float = 1.0
+    gap_ms: int = 140                       # silence between two speakers
 
 
 class Music(_Base):

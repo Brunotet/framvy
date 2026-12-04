@@ -191,22 +191,222 @@ def retime_words(tts_words: list, heard: list):
     return fixed, note + " -> corrected from the audio"
 
 
-def narrate(script: str, beats: list[dict], vo, out_dir: Path) -> dict:
-    """ONE TTS call for the whole script (natural prosody, cheapest), then time every beat against it."""
+SR = 24000
+KOKORO_BASE = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
+KOKORO_FILES = ("kokoro-v1.0.onnx", "voices-v1.0.bin")
+_KOKORO = None
+
+
+def _main_tts(text: str, out_path: Path, vo) -> dict:
+    """Chatterbox on Modal for `text`, with the real-audio timing check. Returns {audio_path, words(tts keys), note}."""
     tts = get_tts_safe(
-        script, out_dir / "voice.wav", voice=vo.voice, exaggeration=vo.exaggeration,
+        text, out_path, voice=vo.voice, exaggeration=vo.exaggeration,
         repetition_penalty=vo.repetition_penalty, speed=vo.speed, exaggerations=vo.exaggerations,
         pause_after_ms=vo.pause_after_ms, strict_short_sentences=vo.strict_short_sentences)
     if not tts["words"]:
         raise ValueError("Chatterbox returned no word timestamps")
-    tts_words, timing_note = tts["words"], None
+    words, note = tts["words"], None
     try:
         heard = _whisper_times(tts["audio_path"])
         if heard:
-            tts_words, timing_note = retime_words(tts_words, heard)
-            print(f"[timing] {timing_note}", flush=True)
+            words, note = retime_words(words, heard)
+            print(f"[timing] {note}", flush=True)
     except Exception as ex:  # noqa
         print(f"[timing] re-timing skipped: {ex}", flush=True)
-    timed = assign_timing(beats, tts_words, debug=os.environ.get("DEBUG_TIMING") == "1")
-    words = [{"w": w["word"], "start": float(w["start"]), "end": float(w["end"])} for w in tts_words]
-    return {"audio_path": tts["audio_path"], "words": words, "beats": timed, "timing_note": timing_note}
+    return {"audio_path": tts["audio_path"], "words": words, "note": note}
+
+
+def narrate(script: str, beats: list[dict], vo, out_dir: Path) -> dict:
+    """ONE TTS call for the whole script (natural prosody, cheapest), then time every beat against it.
+    With voiceover.segments set, two voices are used (see narrate_two_voices)."""
+    if getattr(vo, "segments", None):
+        return narrate_two_voices(script, beats, vo, out_dir)
+    r = _main_tts(script, out_dir / "voice.wav", vo)
+    timed = assign_timing(beats, r["words"], debug=os.environ.get("DEBUG_TIMING") == "1")
+    words = [{"w": w["word"], "start": float(w["start"]), "end": float(w["end"])} for w in r["words"]]
+    return {"audio_path": r["audio_path"], "words": words, "beats": timed, "timing_note": r["note"]}
+
+
+# ---------------------------------------------------------------- second voice: Kokoro (free, open source) -----
+def _kokoro_engine():
+    """Kokoro-82M through kokoro-onnx (CPU, no GPU, no API key). Model files come from the project's GitHub release."""
+    global _KOKORO
+    if _KOKORO is not None:
+        return _KOKORO
+    from kokoro_onnx import Kokoro
+    d = Path(os.environ.get("KOKORO_DIR") or (Path.home() / ".cache" / "kokoro"))
+    d.mkdir(parents=True, exist_ok=True)
+    for fn in KOKORO_FILES:
+        f = d / fn
+        if f.exists() and f.stat().st_size > 1_000_000:
+            continue
+        last = None
+        for attempt in range(3):
+            try:
+                print(f"[kokoro] downloading {fn}", flush=True)
+                with requests.get(KOKORO_BASE + fn, stream=True, timeout=120) as r:
+                    r.raise_for_status()
+                    with open(f, "wb") as fh:
+                        for chunk in r.iter_content(1 << 20):
+                            fh.write(chunk)
+                break
+            except Exception as ex:  # noqa
+                last = ex
+                time.sleep(3 * (attempt + 1))
+        else:
+            raise RuntimeError(f"could not download {fn}: {last}")
+    _KOKORO = Kokoro(str(d / KOKORO_FILES[0]), str(d / KOKORO_FILES[1]))
+    return _KOKORO
+
+
+def _write_wav(path: Path, x, sr: int = SR) -> None:
+    import wave
+    import numpy as np
+    pcm = (np.clip(x, -1.0, 1.0) * 32767.0).astype(np.int16)
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes(pcm.tobytes())
+
+
+def _read_audio(path: Path):
+    """Any audio file -> mono float32 at 24 kHz (via ffmpeg)."""
+    import subprocess
+    import numpy as np
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-f", "f32le", "-ac", "1", "-ar", str(SR), "-"],
+                         capture_output=True, check=True).stdout
+    return np.frombuffer(raw, dtype=np.float32).copy()
+
+
+def _trim(x, thr_db: float = -46.0, keep_ms: int = 50):
+    """Cut silence at both ends (Kokoro leaves a little), keeping a few ms so nothing is clipped.
+    Returns (trimmed, seconds_removed_at_the_start)."""
+    import numpy as np
+    if len(x) == 0:
+        return x, 0.0
+    thr = 10 ** (thr_db / 20)
+    idx = np.nonzero(np.abs(x) > thr)[0]
+    if len(idx) == 0:
+        return x, 0.0
+    k = int(SR * keep_ms / 1000)
+    a = max(0, int(idx[0]) - k)
+    return x[a: min(len(x), int(idx[-1]) + k)], a / SR
+
+
+def _rms(x) -> float:
+    import numpy as np
+    if len(x) == 0:
+        return 0.0
+    a = np.abs(x)
+    live = x[a > 10 ** (-40 / 20)]
+    return float(np.sqrt(np.mean(live ** 2))) if len(live) else 0.0
+
+
+def _proportional_words(text: str, duration: float) -> list:
+    toks = text.split()
+    wts = [len(t) + 2 + (3 if t[-1:] in ".,!?;:" else 0) for t in toks]
+    tot, t0, out = float(sum(wts)) or 1.0, 0.0, []
+    for t, wt in zip(toks, wts):
+        d = duration * wt / tot
+        out.append({"word": t, "start": t0, "end": t0 + d})
+        t0 += d
+    return out
+
+
+def kokoro_line(text: str, out_path: Path, voice: str, speed: float = 1.0) -> dict:
+    """One Kokoro line -> trimmed 24 kHz wav + word times (measured from the audio itself, proportional as the fallback)."""
+    eng = _kokoro_engine()
+    samples, sr = eng.create(text, voice=voice, speed=speed, lang="en-us")
+    import numpy as np
+    x = np.asarray(samples, dtype=np.float32)
+    if sr != SR:  # Kokoro is 24 kHz; resample defensively
+        idx = np.linspace(0, len(x) - 1, int(len(x) * SR / sr))
+        x = np.interp(idx, np.arange(len(x)), x).astype(np.float32)
+    x, _ = _trim(x)
+    _write_wav(out_path, x)
+    words = _proportional_words(text, len(x) / SR)
+    try:
+        heard = _whisper_times(out_path)
+        if heard:
+            words, note = retime_words(words, heard)
+            print(f"[kokoro] {note}", flush=True)
+    except Exception as ex:  # noqa
+        print(f"[kokoro] measuring skipped: {ex}", flush=True)
+    return {"audio": x, "words": words}
+
+
+def _clean_segments(segments: list) -> list:
+    """Normalise to [{speaker, text}] and merge neighbours with the same speaker (one TTS call per run)."""
+    out = []
+    for s in segments:
+        t = " ".join(str(s.get("text", "")).split())
+        if not t:
+            continue
+        sp = "A" if str(s.get("speaker", "main")).strip().upper() in ("A", "KOKORO", "CHARACTER_A") else "main"
+        if out and out[-1]["speaker"] == sp:
+            out[-1]["text"] += " " + t
+        else:
+            out.append({"speaker": sp, "text": t})
+    return out
+
+
+def narrate_two_voices(script: str, beats: list[dict], vo, out_dir: Path) -> dict:
+    """Main voice (Chatterbox/Modal) + a second voice (Kokoro). Each run of lines is voiced on its own, the audio is
+    joined with a short gap, and every word time is shifted to its place in the joined track. The scenes' text still
+    equals `script`, so scene timing is aligned exactly as with one voice."""
+    import numpy as np
+    segs = _clean_segments(vo.segments)
+    if not segs:
+        raise ValueError("voiceover.segments is empty")
+    kvoice = vo.kokoro_voice or os.environ.get("KOKORO_VOICE") or "am_michael"
+    gap = np.zeros(int(SR * max(0, int(vo.gap_ms)) / 1000), dtype=np.float32)
+    notes, parts, words, t = [], [], [], 0.0
+    out_dir.mkdir(parents=True, exist_ok=True)
+    main_rms = None
+    pending_a = []                         # Kokoro audio is levelled against the main voice once that is known
+    for i, sg in enumerate(segs):
+        used_kokoro = False
+        if sg["speaker"] == "A":
+            try:
+                r = kokoro_line(sg["text"], out_dir / f"seg{i}_a.wav", kvoice, vo.kokoro_speed)
+                x, w = r["audio"], r["words"]
+                used_kokoro = True
+            except Exception as ex:  # noqa
+                notes.append(f"Kokoro unavailable ({str(ex)[:120]}); line {i} was voiced by the main voice")
+                print(f"[kokoro] {ex} -> main voice for this line", flush=True)
+        if not used_kokoro:
+            r = _main_tts(sg["text"], out_dir / f"seg{i}_main.wav", vo)
+            x, lead = _trim(_read_audio(r["audio_path"]))
+            # the lead-in silence was cut: move the word times with it
+            w = [{**q, "start": max(0.0, float(q["start"]) - lead), "end": max(0.0, float(q["end"]) - lead)}
+                 for q in r["words"]]
+            if r.get("note"):
+                notes.append(r["note"])
+            if main_rms is None:
+                main_rms = _rms(x)
+        if parts:
+            parts.append(gap)
+            t += len(gap) / SR
+        for q in w:
+            words.append({"word": q["word"], "start": t + float(q["start"]), "end": t + float(q["end"])})
+        if used_kokoro:
+            pending_a.append(len(parts))
+        parts.append(x)
+        t += len(x) / SR
+    # level Kokoro lines to the main voice (same perceived loudness), never boost more than x3 or clip
+    if main_rms:
+        for pi in pending_a:
+            r_a = _rms(parts[pi])
+            if r_a > 0:
+                g = min(3.0, max(0.33, main_rms / r_a))
+                parts[pi] = np.clip(parts[pi] * g, -0.98, 0.98).astype(np.float32)
+    audio = np.concatenate(parts) if parts else np.zeros(1, dtype=np.float32)
+    out = out_dir / "voice.wav"
+    _write_wav(out, audio)
+    flat = [{"word": q["word"], "start": q["start"], "end": q["end"]} for q in words]
+    timed = assign_timing(beats, flat, debug=os.environ.get("DEBUG_TIMING") == "1")
+    outw = [{"w": q["word"], "start": float(q["start"]), "end": float(q["end"])} for q in flat]
+    note = f"two voices: {len(segs)} runs ({sum(1 for s in segs if s['speaker'] == 'A')} Kokoro {kvoice}); " + "; ".join(notes)
+    print(f"[voice] {note}", flush=True)
+    return {"audio_path": out, "words": outw, "beats": timed, "timing_note": note}

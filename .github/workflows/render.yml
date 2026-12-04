@@ -84,6 +84,12 @@ jobs:
 
       - run: pip install -r requirements.txt
 
+      - name: Kokoro model files (second voice; cached between renders)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/kokoro
+          key: kokoro-onnx-v1.0
+
       - name: Install HyperFrames (Apache-2.0, no per-render fees)
         run: |
           npm install --no-audit --no-fund
