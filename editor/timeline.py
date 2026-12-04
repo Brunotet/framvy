@@ -73,6 +73,9 @@ def compile_job(job: Job, profile: dict, workdir: Path, ctx: Ctx):
         music_cfg.update({k: v for k, v in job.music.model_dump().items() if v is not None})
     music_path = fetch(music_cfg.get("url"), music_cfg.get("path"), assets_dir, ctx) if (
         music_cfg.get("url") or music_cfg.get("path")) else None
+    if music_path:
+        from .mastering import level_music
+        music_path = level_music(Path(music_path), Path(music_path).with_name("music_leveled.wav"))
 
     # ---- scene timing -------------------------------------------------
     scenes = sorted(job.scenes, key=lambda s: s.start)

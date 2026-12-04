@@ -58,3 +58,22 @@ def master_video(mp4: Path, out: Path) -> Path:
     except Exception as ex:  # noqa
         print(f"[mastering] master skipped: {ex}", flush=True)
     return mp4
+
+
+def level_music(src: Path, dst: Path) -> Path:
+    """Tame only the loud parts of the music bed: a compressor whose threshold sits a few dB above the track's own mean level
+    (so the quiet and normal parts are left alone and a swell or crescendo is pulled down gradually), then a soft ceiling."""
+    import re, subprocess
+    try:
+        r = subprocess.run(["ffmpeg", "-hide_banner", "-i", str(src), "-af", "volumedetect", "-f", "null", "-"],
+                           capture_output=True, text=True, timeout=300)
+        m = re.search(r"mean_volume:\s*(-?[\d.]+) dB", r.stderr)
+        if not m:
+            return src
+        thr = max(-40.0, min(-8.0, float(m.group(1)) + 3.5))
+        subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(src), "-af",
+                        f"acompressor=threshold={thr:.1f}dB:ratio=5:attack=60:release=700:knee=8,alimiter=limit=0.85:attack=5:release=300",
+                        "-ar", "44100", "-ac", "2", str(dst)], check=True, timeout=600)
+        return dst if dst.exists() and dst.stat().st_size > 1000 else src
+    except Exception:
+        return src

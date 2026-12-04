@@ -30,6 +30,7 @@ MUSIC_VOL_NO_VOICE = 0.31        # bed volume when the video has no voice-over a
 DUCK_ATTACK, DUCK_RELEASE = 0.25, 0.70   # seconds: music goes down just BEFORE a phrase, comes back after it
 DUCK_MERGE_GAP = 1.0             # speech separated by less than this keeps the music ducked (no pumping)
 MUSIC_FADE_IN, MUSIC_FADE_OUT, MUSIC_LOOP_FADE = 0.6, 1.0, 0.15
+END_RELEASE, END_OPEN = 2.2, 0.45   # after the LAST phrase the bed comes back slowly and only part of the way (no surge before the fade-out)
 SFX_VOL = {                      # per-sound level (all clips are pre-leveled to about -16 dB mean in assets/sfx)
     "whoosh": 0.46, "impact": 0.62, "pop": 0.62, "click": 0.58, "ding": 0.58, "heartbeat": 0.62, "paper": 0.52,
     "coins": 0.52, "cash_register": 0.58, "shutter": 0.62, "crowd": 0.46, "riser": 0.42, "buzzer": 0.46, "cheer": 0.46,
@@ -122,7 +123,10 @@ def _music_curve(speech: list, total: float, ducking: bool) -> list:
             a0 = max(pts[-1][0] + 0.01, a - DUCK_ATTACK)
             pts += [(a0, 1.0 if pts[-1][1] >= 0.999 else pts[-1][1]), (max(a0 + 0.01, a), duck)]
             b = min(b, total)
-            pts += [(b, duck), (min(total, b + DUCK_RELEASE), 1.0)]
+            if (a, b) == tuple(merged[-1]):
+                pts += [(b, duck), (min(total, b + END_RELEASE), max(duck, END_OPEN))]
+            else:
+                pts += [(b, duck), (min(total, b + DUCK_RELEASE), 1.0)]
     fo = max(0.0, total - MUSIC_FADE_OUT)
     pts = [(t, v) for t, v in pts if t < fo]
     pts += [(fo, _curve_at(pts, fo)), (total, 0.0)]
