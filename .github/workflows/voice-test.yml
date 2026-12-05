@@ -50,8 +50,32 @@ jobs:
           print(json.dumps({"note": r["timing_note"], "beats": [(round(b["start"],2), round(b["end"],2)) for b in r["beats"]], "n_words": len(r["words"])}, indent=1))
           PY
           ffprobe -v error -show_entries format=duration -of csv=p=0 vt/voice.wav
+      - name: Pitch of each voice (tells whether the two voices are clearly different)
+        run: |
+          python - <<'PY'
+          import sys, glob, numpy as np
+          sys.path.insert(0, ".")
+          from editor import voice as v
+          from pathlib import Path
+          def f0(path):
+              x = v._read_audio(Path(path)); sr = v.SR
+              out = []
+              for i in range(0, len(x) - 1440, 480):
+                  w = x[i:i + 1440] * np.hanning(1440)
+                  if np.sqrt(np.mean(w ** 2)) < 0.02: continue
+                  ac = np.correlate(w, w, "full")[1439:]
+                  lo, hi = int(sr / 400), int(sr / 70)
+                  k = lo + int(np.argmax(ac[lo:hi]))
+                  if ac[k] > 0.4 * ac[0]: out.append(sr / k)
+              return (round(float(np.median(out))), len(out)) if out else (None, 0)
+          for f in sorted(glob.glob("vt/seg*.wav")):
+              print("PITCH", f, f0(f))
+          for voice in ["am_michael", "am_adam", "am_fenrir", "am_puck", "af_heart", "af_bella", "af_nicole", "bm_george"]:
+              r = v.kokoro_line("Come on, keep walking. Ten thousand steps a day. Everybody knows that.", Path("vt") / f"k_{voice}.wav", voice, 1.0)
+              print("PITCH", voice, f0(Path("vt") / f"k_{voice}.wav"), round(len(r["audio"]) / v.SR, 2), "s")
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: voice-test
-          path: vt/voice.wav
+          path: vt/*.wav
