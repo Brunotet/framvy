@@ -1,0 +1,70 @@
+name: preview-video
+# Manual: downloads a finished video from its public URL and publishes contact sheets + audio stats to the `previews` branch so they can be inspected.
+on:
+  workflow_dispatch:
+    inputs:
+      video_url:
+        required: true
+      name:
+        required: true
+        default: "latest"
+permissions:
+  contents: write
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: ffmpeg
+        run: command -v ffmpeg || (sudo apt-get update -q && sudo apt-get install -y --no-install-recommends ffmpeg)
+      - name: Download and analyse
+        env:
+          URL: ${{ inputs.video_url }}
+          NAME: ${{ inputs.name }}
+        run: |
+          set -e
+          mkdir -p out
+          curl -fsSL --retry 3 -o v.mp4 "$URL"
+          ffprobe -v error -show_entries format=duration:stream=codec_type,width,height,r_frame_rate -of default=nw=1 v.mp4 | tee out/probe.txt
+          # opening 32 s, one frame every 2 s, 4 columns
+          ffmpeg -y -loglevel error -t 32 -i v.mp4 -vf "fps=1/2,scale=270:-1,tile=4x4" -frames:v 1 -q:v 3 out/open.jpg
+          # whole video, one frame every 4 s
+          ffmpeg -y -loglevel error -i v.mp4 -vf "fps=1/4,scale=216:-1,tile=8x5" -frames:v 1 -q:v 3 out/all.jpg
+          # ending: last 24 s, one frame every 2 s
+          D=$(ffprobe -v error -show_entries format=duration -of csv=p=0 v.mp4)
+          S=$(python3 -c "print(max(0,float('$D')-24))")
+          ffmpeg -y -loglevel error -ss "$S" -i v.mp4 -vf "fps=1/2,scale=270:-1,tile=4x3" -frames:v 1 -q:v 3 out/end.jpg
+          # loudness overall and per second in the last 14 s (music tail)
+          ffmpeg -hide_banner -nostats -i v.mp4 -af ebur128=peak=true -f null - 2>&1 | grep -A12 "Summary" > out/loudness.txt || true
+          : > out/tail_levels.txt
+          T=$(python3 -c "print(int(max(0,float('$D')-14)))")
+          for i in $(seq 0 13); do
+            t=$((T+i))
+            m=$(ffmpeg -hide_banner -nostats -ss $t -t 1 -i v.mp4 -af volumedetect -f null - 2>&1 | grep mean_volume | sed 's/.*mean_volume: //')
+            echo "t=$t mean=$m" >> out/tail_levels.txt
+          done
+          cat out/tail_levels.txt out/loudness.txt
+          # speech/voice activity: per-5s mean volume over the whole video
+          : > out/levels5.txt
+          N=$(python3 -c "print(int(float('$D')//5))")
+          for i in $(seq 0 $N); do
+            m=$(ffmpeg -hide_banner -nostats -ss $((i*5)) -t 5 -i v.mp4 -af volumedetect -f null - 2>&1 | grep mean_volume | sed 's/.*mean_volume: //')
+            echo "t=$((i*5)) mean=$m" >> out/levels5.txt
+          done
+      - name: Publish to previews branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ inputs.name }}
+        run: |
+          set -e
+          git config --global user.name "preview-bot"
+          git config --global user.email "preview-bot@users.noreply.github.com"
+          W=$(mktemp -d); cd "$W"
+          git init -q
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
+          if git fetch -q --depth 1 origin previews; then git checkout -q -B previews FETCH_HEAD; else git checkout -q -b previews; fi
+          mkdir -p "$NAME"
+          cp "$GITHUB_WORKSPACE"/out/* "$NAME"/
+          git add -A
+          git commit -q -m "preview $NAME" -m "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>" -m "Claude-Session: https://claude.ai/code/session_012wg2rU4RULy7PizVmq1ZAg"
+          git push -q origin HEAD:previews
