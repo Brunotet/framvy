@@ -1,0 +1,14 @@
+t=115 mean=-15.0 dB
+t=116 mean=-16.2 dB
+t=117 mean=-15.5 dB
+t=118 mean=-15.9 dB
+t=119 mean=-17.9 dB
+t=120 mean=-14.8 dB
+t=121 mean=-14.9 dB
+t=122 mean=-15.1 dB
+t=123 mean=-16.9 dB
+t=124 mean=-15.7 dB
+t=125 mean=-16.1 dB
+t=126 mean=-16.3 dB
+t=127 mean=-14.5 dB
+t=128 mean=-18.3 dB

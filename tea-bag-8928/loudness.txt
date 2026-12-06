@@ -1,0 +1,13 @@
+[Parsed_ebur128_0 @ 0x782320002080] Summary:
+
+  Integrated loudness:
+    I:         -13.0 LUFS
+    Threshold: -23.0 LUFS
+
+  Loudness range:
+    LRA:         1.4 LU
+    Threshold: -33.0 LUFS
+    LRA low:   -13.6 LUFS
+    LRA high:  -12.2 LUFS
+
+  True peak:
