@@ -1,0 +1,14 @@
+t=74 mean=-16.5 dB
+t=75 mean=-15.5 dB
+t=76 mean=-14.4 dB
+t=77 mean=-16.4 dB
+t=78 mean=-14.7 dB
+t=79 mean=-15.1 dB
+t=80 mean=-17.1 dB
+t=81 mean=-16.2 dB
+t=82 mean=-16.3 dB
+t=83 mean=-18.1 dB
+t=84 mean=-14.2 dB
+t=85 mean=-15.0 dB
+t=86 mean=-15.9 dB
+t=87 mean=-22.3 dB

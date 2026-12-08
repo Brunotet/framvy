@@ -1,0 +1,7 @@
+codec_type=video
+width=720
+height=1280
+r_frame_rate=30/1
+codec_type=audio
+r_frame_rate=0/0
+duration=88.200000
