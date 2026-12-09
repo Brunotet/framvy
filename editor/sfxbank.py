@@ -66,6 +66,8 @@ WORDS = {
     "keyboard": "click", "switch": "click", "lock": "click", "horn": "buzzer", "alarm": "buzzer", "siren": "buzzer",
     "rustle": "paper", "scroll": "paper", "magazine": "paper", "newspaper": "paper", "tear": "paper",
     "ship": "whoosh", "wind": "whoosh", "fly": "whoosh", "zoom": "whoosh", "throw": "whoosh",
+    "explosion": "impact", "thunder": "impact", "stamp": "impact", "slap": "click", "boing": "pop", "cork": "pop", "zipper": "whoosh",
+    "airplane": "whoosh", "scissors": "click", "sizzle": "paper", "magic": "ding", "finger": "click", "snap": "click",
     "cheer": "cheer", "applause": "cheer", "clap": "cheer", "win": "cheer", "celebrate": "cheer", "victory": "cheer",
 }
 

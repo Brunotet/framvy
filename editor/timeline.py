@@ -19,6 +19,7 @@ from .captions import build_chunks, words_from_scenes
 from .config import ROOT, resolve_format
 from .schema import Job
 from . import sfxbank
+from .sfxlib import SfxLibrary, level_clip
 
 SFX_MAX_NUDGE = 0.6   # seconds a content sound may be pushed away from its cue to dodge a spoken word
 from .util import Ctx, probe_duration
@@ -99,6 +100,12 @@ def compile_job(job: Job, profile: dict, workdir: Path, ctx: Ctx):
     sfx_on = sfx_cfg.get("enabled", True)
     auto = sfx_cfg.get("auto", True)
     sfx_gain = float(sfx_cfg.get("gain", 0.7))
+    sfxlib = None
+    if sfx_on and sfx_cfg.get("library", True) and (ROOT / "sfx_library" / "index.json").exists():
+        try:
+            sfxlib = SfxLibrary(ctx, workdir / "sfx_cache")
+        except Exception as ex:
+            ctx.warn(f"sfx library unavailable: {ex}")
 
     for i, s in enumerate(scenes):
         sid = s.id or f"s{i + 1}"
@@ -142,6 +149,9 @@ def compile_job(job: Job, profile: dict, workdir: Path, ctx: Ctx):
         motion = v.motion or (mot_default if mot_default != "auto" else MOTIONS[i % len(MOTIONS)])
         if vis["type"] == "image":
             vis["motion"] = motion
+            _mk = (getattr(s, "model_extra", None) or {}).get("mark")
+            if isinstance(_mk, dict) and isinstance(_mk.get("box"), (list, tuple)) and len(_mk["box"]) == 4:
+                vis["mark"] = {"kind": str(_mk.get("kind") or "arrow"), "box": [float(x) for x in _mk["box"]], "blink": bool(_mk.get("blink"))}
             if isinstance(s.focus, dict) and s.focus.get("at") is not None:
                 vis["focus"] = {"at": float(s.focus["at"]), "x": float(s.focus.get("x", 50)), "y": float(s.focus.get("y", 55)),
                                 "amount": float(s.focus.get("amount", 0.16))}
@@ -164,13 +174,13 @@ def compile_job(job: Job, profile: dict, workdir: Path, ctx: Ctx):
         if sfx_on:
             picked = None
             for c in s.sfx:
-                nm = sfxbank.resolve(c.id) or sfxbank.resolve(c.query)
-                if nm:
+                hot = int(getattr(c, "hot", 0) or 0)           # 1 = big hook hit, 2 = medium hook hit (cinematic impact pool)
+                if sfxlib is not None or sfxbank.resolve(c.id) or sfxbank.resolve(c.query):
                     c_at = c.at if c.at is not None else s.start + c.offset
-                    picked = {"kind": "content", "name": nm, "query": c.query or c.id, "at": c_at, "scene": i,
-                              "until": s.end, "align": c.align, "gain": c.gain}
+                    picked = {"kind": "content", "name": None, "query": c.query or c.id, "id": c.id, "hot": hot, "at": c_at, "scene": i,
+                              "until": s.end, "align": c.align, "gain": c.gain, "dur": c.dur, "vol": getattr(c, "vol", None)}
                     break
-                ctx.warn(f"scene {sid}: no sound in the sfx vocabulary for '{c.query or c.id}': skipped")
+                ctx.warn(f"scene {sid}: no sound for '{c.query or c.id}': skipped")
             if not picked and auto and popups:
                 picked = {"kind": "content", "name": "pop", "query": "pop", "at": popups[0]["at"], "scene": i,
                           "until": s.end, "align": "onset", "gain": sfx_gain}
@@ -203,37 +213,64 @@ def compile_job(job: Job, profile: dict, workdir: Path, ctx: Ctx):
     plan, placed = [], []
     whoosh_end = {}                                   # scene index -> when its transition whoosh stops being audible
     for cue in sorted(sfx_cues, key=lambda c: (c["kind"] != "transition", c["at"])):   # whooshes first
-        name = sfxbank.resolve(cue["query"]) if cue["kind"] == "transition" else cue["name"]
-        m = sfxbank.info(name) if name else None
+        m = None
+        hot = int(cue.get("hot") or 0)
+        if cue["kind"] == "transition":
+            nm0 = sfxbank.resolve(cue["query"])
+            m = sfxbank.info(nm0) if nm0 else None
+            name = nm0
+        else:
+            q0 = cue.get("query") or cue.get("id")
+            exact = sfxbank.resolve(q0) if (q0 and " ".join(re.findall(r"[a-z0-9]+", str(q0).lower())) in sfxbank.VOCAB) else None
+            want_len = max(0.3, float(cue["until"]) - float(cue["at"])) if cue.get("until") else None
+            if exact and not hot:
+                m = sfxbank.info(exact)                                   # the curated, already levelled clips for the plain UI words
+            if not m and sfxlib is not None:
+                m = sfxlib.resolve(query=cue.get("query"), sfx_id=cue.get("id"), want_len=want_len, hot=hot)
+            if not m:
+                nm0 = sfxbank.resolve(cue.get("id")) or sfxbank.resolve(cue.get("query"))
+                m = sfxbank.info(nm0) if nm0 else None
+            name = m["name"] if m else None
         if not m:
             continue
         at = float(cue["at"])
         if cue["kind"] == "content":
-            at = max(at, whoosh_end.get(cue["scene"], 0.0))          # never stack on the transition whoosh
-            wanted = at
-            for _ in range(2):                                        # never land inside a spoken word
-                for w in words:
-                    if w["start"] - 0.02 <= at < w["end"] - 0.05:
-                        at = w["end"] + 0.03
-            if at - wanted > SFX_MAX_NUDGE:   # continuous speech: the nudge cascades word by word to the next pause
-                at = wanted                   # keep the cue where it was asked for (hf_compose ducks it under speech)
+            if not hot:
+                at = max(at, whoosh_end.get(cue["scene"], 0.0))          # never stack on the transition whoosh
+                wanted = at
+                for _ in range(2):                                        # never land inside a spoken word
+                    for w in words:
+                        if w["start"] - 0.02 <= at < w["end"] - 0.05:
+                            at = w["end"] + 0.03
+                if at - wanted > SFX_MAX_NUDGE:   # continuous speech: the nudge cascades word by word to the next pause
+                    at = wanted                   # keep the cue where it was asked for (hf_compose ducks it under speech)
         align = m["align"] if name in ("whoosh", "riser") else cue.get("align", "onset")
         anchor = {"peak": m["peak"], "end": m["active_end"]}.get(align, m["onset"])
         start = max(0.0, at - anchor)
         limit = float(cue["until"] or total) if cue["kind"] == "content" else total
         play = min(m["dur"], limit - start, total - start)
+        if cue.get("dur"):
+            play = min(play, float(cue["dur"]))
+        if hot:                                                       # a hook hit may ring on into the next scene
+            play = min(m["dur"], total - start, 1.9 if hot == 1 else 1.3)
         if play < min(0.2, m["dur"]):
             ctx.warn(f"sfx '{name}' at {at:.2f}s dropped: not enough room before its scene/video ends")
             continue
         cut = play < m["dur"] - 1e-3
         if cue["kind"] == "transition":
             whoosh_end[cue["scene"]] = start + m["active_end"]
-        placed.append({"name": name, "src": m["path"].resolve().as_uri(), "start": round(start, 3), "dur": round(play, 3),
-                       "cut": cut, "scene": cue["scene"], "kind": cue["kind"]})
+        src_path = m["path"]
+        if m.get("library"):                                          # volume manager: every library clip is levelled to the same loudness
+            lv = level_clip(Path(m["path"]), workdir / "sfx_leveled" / f"{len(placed) + 1:02d}.wav", play)
+            if lv:
+                src_path = lv
+        vol = cue.get("vol") or ({1: 0.88, 2: 0.74}.get(hot))
+        placed.append({"name": name, "src": Path(src_path).resolve().as_uri(), "start": round(start, 3), "dur": round(play, 3),
+                       "cut": cut, "scene": cue["scene"], "kind": cue["kind"], "vol": vol, "hot": hot})
         plan.append({"path": str(m["path"]), "delay": start, "trim": 0.0, "play": play,
                      "fade": min(0.14, play * 0.5) if cut else 0.03, "gain": float(cue["gain"])})
-        ctx.credits.append({"at": round(at, 3), "id": f"assets/sfx/{name}.mp3", "name": name, "source": m["source"],
-                            "license": m["license"], "align": align, "played": round(play, 3), "cut": cut})
+        ctx.credits.append({"at": round(at, 3), "id": m.get("id") or f"assets/sfx/{name}.mp3", "name": name, "source": m["source"],
+                            "license": m["license"], "align": align, "played": round(play, 3), "cut": cut, "hot": hot})
 
     audio_tl = _audio_timeline(voice_path, music_path, music_cfg, job, words, total, placed, ctx)
 

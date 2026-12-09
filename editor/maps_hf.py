@@ -77,7 +77,11 @@ def render(*, sid, vis, idx, cs, W, H, layout, framed, st, dur, start_v, aspect,
     frame_w = float(layout.get("frame_w", 96))
     frame_top = float(layout.get("frame_top", 33))
     if framed:
-        asp = FRAME_ASPECT
+        try:
+            _a = str(layout.get("frame_aspect", "16/9")).split("/")
+            asp = float(_a[0]) / float(_a[1])
+        except Exception:
+            asp = FRAME_ASPECT
         fw = W * frame_w / 100.0 - 8
     else:
         asp, fw = aspect, float(W)

@@ -128,6 +128,8 @@ jobs:
           MODAL_TTS_URL: ${{ secrets.MODAL_TTS_URL }}        # optional: defaults to your Chatterbox endpoint
           QWEN_IMAGE_URL: ${{ secrets.QWEN_IMAGE_URL }}      # optional: defaults to your Qwen Image 2.1 endpoint
           QWEN_BATCH_URL: ${{ secrets.QWEN_BATCH_URL }}      # optional: defaults to the batch URL in channels/default.yaml
+          FREESOUND_API_KEY: ${{ secrets.FREESOUND_API_KEY }}        # optional: sound effects the library does not have are looked up on Freesound (CC0 only)
+          FREESOUND_API_KEY_2: ${{ secrets.FREESOUND_API_KEY_2 }}
         run: |
           python -m editor.cli --job job.json --callback-url "$CALLBACK_URL" --render-id "$RENDER_ID" \
             --channel "$CHANNEL" --skip-upload "$SKIP_UPLOAD"

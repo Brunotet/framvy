@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 from .config import ROOT
-from . import mapdata, maps_hf
+from . import mapdata, maps_hf, marks
 
 # ======================================================================================================
 # AUDIO TUNING BLOCK: every volume of the sound track lives here. HyperFrames plays and mixes all audio
@@ -196,7 +196,7 @@ def _audio_markup(timeline: dict, assets: Path, seen: dict) -> tuple[str, str]:
                        f'data-automation="{_attr(lane)}"></audio>')
 
     for k, sx in enumerate(au.get("sfx") or []):
-        vol = SFX_VOL.get(sx["name"], SFX_VOL_DEFAULT)
+        vol = float(sx.get("vol") or SFX_VOL.get(sx["name"], SFX_VOL_DEFAULT))
         if sx["kind"] != "transition" and any(a < sx["start"] + float(sx["dur"]) and sx["start"] < b for a, b in speech):
             vol *= SFX_UNDER_SPEECH
         lane = ""
@@ -287,14 +287,24 @@ def build(timeline: dict, project: Path) -> Path:
         content = []
         if vis["type"] == "image":
             rel = _copy_asset(vis["src"], assets, seen)
+            mkh = None
             if framed:
                 fz = vis.get("focus")
                 fzs = f' style="transform-origin:{fz["x"]:.0f}% {fz["y"]:.0f}%"' if fz else ""
-                content.append(f'<div class="frame"><div class="fz" id="{sid}-fz"{fzs}><img class="vimg" id="{sid}-img" src="{rel}" style="object-fit:cover"></div></div>')
+                mkh = None
+                if vis.get("mark"):
+                    try:
+                        fa = str(layout.get("frame_aspect", "16/9")).split("/")
+                        mkh = marks.build(sid, vis["mark"], float(fa[0]) / float(fa[1]), st, dur, _f)
+                    except Exception as ex:   # an overlay problem never breaks the render
+                        print(f"[warn] mark overlay skipped for {sid}: {ex}", flush=True)
+                content.append(f'<div class="frame"><div class="fz" id="{sid}-fz"{fzs}><img class="vimg" id="{sid}-img" src="{rel}" style="object-fit:cover">{mkh["html"] if mkh else ""}</div></div>')
             else:
                 content.append(f'<div class="vis"><img class="vimg" id="{sid}-img" src="{rel}" style="object-fit:{vis.get("fit", "cover")}"></div>'
                                + ('<div class="shade"></div>' if look.get("shade", True) else ''))
-            _motion_js(f"#{sid}-img", vis.get("motion") or "zoom_in", st, dur, H, L)
+            _motion_js(f"#{sid}-img" + (f",#{sid}-ov" if (framed and mkh) else ""), vis.get("motion") or "zoom_in", st, dur, H, L)
+            if framed and mkh:
+                L.extend(mkh["js"])
             fz = vis.get("focus")
             if fz and framed:
                 t0 = max(st, fz["at"] - 0.12)
@@ -499,9 +509,11 @@ html,body{{width:{W}px;height:{H}px;overflow:hidden;background:#000;font-family:
 .cap{{position:absolute;left:6%;right:6%;{cap_pos}display:flex;justify-content:center;flex-wrap:wrap;z-index:45;visibility:hidden;font-size:{cap_size}px}}
 .cw{{display:inline-block;margin:0 .14em;font-weight:900;color:{text_c};text-transform:{uc};
  -webkit-text-stroke:{round(cap_size * 0.11)}px #000;paint-order:stroke fill;text-shadow:0 5px 18px rgba(0,0,0,.6)}}
-.frame{{position:absolute;left:{(100 - float(layout.get("frame_w", 96))) / 2}%;width:{layout.get("frame_w", 96)}%;top:{layout.get("frame_top", 33)}%;aspect-ratio:16/9;overflow:hidden;border-radius:28px;border:4px solid #111;box-shadow:0 10px 0 #111;background:#fff}}
+.frame{{position:absolute;left:{(100 - float(layout.get("frame_w", 96))) / 2}%;width:{layout.get("frame_w", 96)}%;top:{layout.get("frame_top", 33)}%;aspect-ratio:{layout.get("frame_aspect", "16/9")};overflow:hidden;border-radius:28px;border:4px solid #111;box-shadow:0 10px 0 #111;background:#fff}}
 .frame .vimg{{width:100%;height:100%;display:block}}
-.fz{{width:100%;height:100%}}
+.fz{{width:100%;height:100%;position:relative}}
+.ov{{position:absolute;inset:0;pointer-events:none}}
+.ov svg{{width:100%;height:100%;display:block;overflow:visible}}
 {maps_hf.css(H, layout)}
 .hdr{{position:absolute;left:6%;right:6%;top:{layout.get("header_top", 9)}%;text-align:center;font-weight:900;line-height:1.14;font-size:{round(H * float(header.get("size_pct", 0.034)))}px;color:#111;z-index:44}}
 .cap.word .cw{{background:none;color:#111;-webkit-text-stroke:0;paint-order:normal;padding:0 .14em;text-shadow:none;box-shadow:none;border:none}}
