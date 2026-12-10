@@ -146,6 +146,21 @@ jobs:
           git add previews && git commit -m "preview" || true
           git pull --rebase -q || true
           git push || true
+      - name: Publish the test video to branch testvideo (test renders only)
+        if: always() && inputs.skip_upload == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RENDER_ID: ${{ inputs.render_id }}
+        run: |
+          f=$(ls out/*/*.mp4 2>/dev/null | head -1 || true)
+          [ -n "$f" ] || exit 0
+          d=$(mktemp -d)
+          cp "$f" "$d/${RENDER_ID:-test}.mp4"
+          cd "$d"
+          git init -q; git checkout -q -b testvideo
+          git config user.name "preview"; git config user.email "preview@users.noreply.github.com"
+          git add . && git commit -qm "test video ${RENDER_ID}"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" testvideo || true
       - name: Notify n8n (always, shows exactly what n8n answered)
         if: always() && inputs.callback_url != ''
         env:
