@@ -256,6 +256,7 @@ def build(sid: str, mk: dict, aspect: float, st: float, dur: float, tf, ink=None
         grid = ink[0]
     t0 = st + 0.22
     end = st + dur - 0.08
+    cdur = max(0.45, min(0.8, dur - 0.55))              # short hook scenes (1.5 s): the pen stroke is a little quicker, never abrupt
     parts, js = [], []
     rx = ry = None
 
@@ -289,7 +290,7 @@ def build(sid: str, mk: dict, aspect: float, st: float, dur: float, tf, ink=None
         for k, (col, w) in enumerate(((INK, 22), (RED, 13))):
             parts.append(f'<path id="{sid}-c{k}" d="{d}" pathLength="1" fill="none" stroke="{col}" stroke-width="{w}" stroke-linecap="round" '
                          f'stroke-linejoin="round" stroke-dasharray="1" stroke-dashoffset="1"/>')
-            js.append(f'tl.fromTo("#{sid}-c{k}",{{attr:{{"stroke-dashoffset":1}}}},{{attr:{{"stroke-dashoffset":0}},duration:0.8,ease:"power1.inOut"}},{tf(t0)});')
+            js.append(f'tl.fromTo("#{sid}-c{k}",{{attr:{{"stroke-dashoffset":1}}}},{{attr:{{"stroke-dashoffset":0}},duration:{_f(cdur)},ease:"power1.inOut"}},{tf(t0)});')
 
     if kind in ("arrow", "both") and arrow:
         tip, tail, curve = arrow
@@ -302,7 +303,7 @@ def build(sid: str, mk: dict, aspect: float, st: float, dur: float, tf, ink=None
                   f'<path d="{hd}" fill="none" stroke="{col}" stroke-width="{w}" stroke-linecap="round" stroke-linejoin="round"/>')
         parts.append(f'<g id="{sid}-ar" style="opacity:0">{g}</g>')
         off = 46.0
-        ta = t0 + (0.55 if kind == "both" else 0.0)      # with a circle the arrow arrives while the circle is closing
+        ta = t0 + (min(0.55, cdur * 0.7) if kind == "both" else 0.0)      # with a circle the arrow arrives while the circle is closing
         js.append(f'tl.fromTo("#{sid}-ar",{{opacity:0,x:{_f(-ux * off)},y:{_f(-uy * off)}}},{{opacity:1,x:0,y:0,duration:0.34,ease:"back.out(1.8)"}},{tf(ta)});')
         if blink:
             tb = ta + 0.75
