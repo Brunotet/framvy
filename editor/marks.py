@@ -103,6 +103,49 @@ def _arrow_shape(tip, tail, curve):
     return ctrl, head(1), head(-1), (ux, uy)
 
 
+def visible_box(box, src, aspect: float):
+    """A box from the vision step is relative to the WHOLE picture, but the frame shows it cropped like object-fit:cover. Returns the box
+    relative to what is visible (clamped to the frame), or None when most of the target is cropped away. Unreadable picture: unchanged."""
+    try:
+        from pathlib import Path
+        from urllib.parse import urlparse
+        from urllib.request import url2pathname
+        from PIL import Image
+        s = str(src)
+        path = Path(url2pathname(urlparse(s).path)) if s.startswith("file:") else Path(s)
+        with Image.open(path) as im:
+            w, h = im.size
+        x0, y0, x1, y1 = (float(v) for v in box)
+        ia = w / h
+        if ia > aspect + 1e-3:
+            vw = aspect / ia; ox = (1 - vw) / 2
+            nx0, nx1, ny0, ny1 = (x0 - ox) / vw, (x1 - ox) / vw, y0, y1
+        elif ia < aspect - 1e-3:
+            vh = ia / aspect; oy = (1 - vh) / 2
+            nx0, nx1, ny0, ny1 = x0, x1, (y0 - oy) / vh, (y1 - oy) / vh
+        else:
+            return list(box)
+        area = max(1e-6, (nx1 - nx0) * (ny1 - ny0))
+        cx0, cx1, cy0, cy1 = (max(0.0, min(1.0, v)) for v in (nx0, nx1, ny0, ny1))
+        if (cx1 - cx0) * (cy1 - cy0) < 0.6 * area:
+            return None
+        return [cx0, cy0, cx1, cy1]
+    except Exception:
+        return list(box)
+
+
+def _circle_geom(cx, cy, bw, bh, VBH):
+    """Centre and radii of the circle around a target. The whole stroke (swell and thick outline included) stays inside the frame:
+    near an edge the circle is pushed inwards a little instead of running off the picture."""
+    rx = min(470.0, max(80.0, bw / 2 * 1.22 + 22))
+    ry = min(VBH / 2, max(70.0, bh / 2 * 1.22 + 22))
+    rx = max(40.0, min(rx, (VBW - 46) / 2 / 1.05))
+    ry = max(36.0, min(ry, (VBH - 46) / 2 / 1.05))
+    ccx = min(max(cx, rx * 1.05 + 23), VBW - rx * 1.05 - 23)
+    ccy = min(max(cy, ry * 1.05 + 23), VBH - ry * 1.05 - 23)
+    return ccx, ccy, rx, ry
+
+
 def _hit_factory(grid, VBH):
     gh, gw = len(grid), len(grid[0])
 
@@ -126,14 +169,18 @@ def _find_clean_arrow(sid, cx, cy, a, b, gap, excl, grid, VBH):
         t_ell = 1.0 / math.sqrt((co / a) ** 2 + (si / b) ** 2)
         r = 0.5 * (t_rect + t_ell)
         tip = (cx + co * (r + gap), cy + si * (r + gap))
-        if not (24 <= tip[0] <= VBW - 24 and 24 <= tip[1] <= VBH - 24):
+        if not (40 <= tip[0] <= VBW - 40 and 40 <= tip[1] <= VBH - 40):
             continue
         for L, lpen in ((300.0, 0.0), (250.0, 2.0), (205.0, 5.0), (165.0, 9.0)):
             tail = (tip[0] + co * L, tip[1] + si * L)
-            if not (40 <= tail[0] <= VBW - 40 and 40 <= tail[1] <= VBH - 40):
+            if not (60 <= tail[0] <= VBW - 60 and 60 <= tail[1] <= VBH - 60):
                 continue
             for curve in (0.12, -0.12, 0.0):
                 ctrl, h1, h2, _u = _arrow_shape(tip, tail, curve)
+                # the whole arrow (curve and both head wings) stays inside the frame with air around its thick outline
+                if any(not (34 <= px <= VBW - 34 and 34 <= py <= VBH - 34)
+                       for px, py in [_quad(tail, ctrl, tip, k / 12) for k in range(13)] + [h1, h2]):
+                    continue
                 tot = bad = 0
                 for k in range(0, 31):
                     px, py = _quad(tail, ctrl, tip, k / 30)
@@ -212,34 +259,33 @@ def build(sid: str, mk: dict, aspect: float, st: float, dur: float, tf, ink=None
     parts, js = [], []
     rx = ry = None
 
+    ccx = ccy = None
     if kind in ("circle", "both"):
-        rx = min(470.0, cx - 14, VBW - cx - 14, max(80.0, bw / 2 * 1.22 + 22))
-        ry = min(VBH / 2 - 14, cy - 14, VBH - cy - 14, max(70.0, bh / 2 * 1.22 + 22))
-        rx, ry = max(rx, 40.0), max(ry, 36.0)
+        ccx, ccy, rx, ry = _circle_geom(cx, cy, bw, bh, VBH)
 
     arrow = None
     if kind in ("arrow", "both"):
         if grid:
             if kind == "both":
                 a, b, gap = rx, ry, 14.0
-                excl = (cx - rx - 24, cy - ry - 24, cx + rx + 24, cy + ry + 24)
+                excl = (ccx - rx - 24, ccy - ry - 24, ccx + rx + 24, ccy + ry + 24)
+                acx, acy = ccx, ccy
             else:
                 a, b, gap = bw / 2, bh / 2, 14.0
                 excl = (bx0 - 30, by0 - 30, bx1 + 30, by1 + 30)
-            arrow = _find_clean_arrow(sid, cx, cy, a, b, gap, excl, grid, VBH)
+                acx, acy = cx, cy
+            arrow = _find_clean_arrow(sid, acx, acy, a, b, gap, excl, grid, VBH)
             if arrow is None:                            # no clean spot: a circle says it better than an arrow across the drawing
                 if kind == "arrow":
                     kind = "circle"
-                    rx = min(470.0, cx - 14, VBW - cx - 14, max(80.0, bw / 2 * 1.22 + 22))
-                    ry = min(VBH / 2 - 14, cy - 14, VBH - cy - 14, max(70.0, bh / 2 * 1.22 + 22))
-                    rx, ry = max(rx, 40.0), max(ry, 36.0)
+                    ccx, ccy, rx, ry = _circle_geom(cx, cy, bw, bh, VBH)
                 else:
                     kind = "circle"
         else:
             arrow = _arrow_heuristic(kind, bx0, bx1, by0, by1, cx, cy, VBH)
 
     if kind in ("circle", "both"):
-        d = _path(_circle_points(cx, cy, rx, ry, sid))
+        d = _path(_circle_points(ccx, ccy, rx, ry, sid))
         for k, (col, w) in enumerate(((INK, 22), (RED, 13))):
             parts.append(f'<path id="{sid}-c{k}" d="{d}" pathLength="1" fill="none" stroke="{col}" stroke-width="{w}" stroke-linecap="round" '
                          f'stroke-linejoin="round" stroke-dasharray="1" stroke-dashoffset="1"/>')

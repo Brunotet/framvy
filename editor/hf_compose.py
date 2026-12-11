@@ -296,7 +296,12 @@ def build(timeline: dict, project: Path) -> Path:
                     try:
                         fa = str(layout.get("frame_aspect", "16/9")).split("/")
                         _asp = float(fa[0]) / float(fa[1])
-                        mkh = marks.build(sid, vis["mark"], _asp, st, dur, _f, ink=marks.ink_grid(vis["src"], _asp))
+                        _mk = dict(vis["mark"])
+                        _vb = marks.visible_box(_mk.get("box"), vis["src"], _asp) if _mk.get("box") else None
+                        mkh = None
+                        if _vb:
+                            _mk["box"] = _vb
+                            mkh = marks.build(sid, _mk, _asp, st, dur, _f, ink=marks.ink_grid(vis["src"], _asp))
                     except Exception as ex:   # an overlay problem never breaks the render
                         print(f"[warn] mark overlay skipped for {sid}: {ex}", flush=True)
                 content.append(f'<div class="frame"><div class="fz" id="{sid}-fz"{fzs}><img class="vimg" id="{sid}-img" src="{rel}" style="object-fit:cover">{mkh["html"] if mkh else ""}</div></div>')
