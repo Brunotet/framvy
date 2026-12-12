@@ -67,6 +67,13 @@ def prepare(job: Job, profile: dict, workdir: Path, ctx: Ctx) -> None:
                     break
             if fat is not None:
                 s.focus["at"] = fat
+        _mk = (getattr(s, "model_extra", None) or {}).get("mark")      # the arrow / circle appears when its word is spoken
+        if isinstance(_mk, dict) and _mk.get("word") and _mk.get("at") is None:
+            mtok = _n(str(_mk["word"]))
+            for w in sw:
+                if mtok and (_n(w["w"]) == mtok or mtok in _n(w["w"])):
+                    _mk["at"] = w["start"]
+                    break
 
     # 3) images (credit-safe) ---------------------------------------------------
     feats = profile.get("features") or {}

@@ -35,11 +35,20 @@ SYNONYMS = {
 BLOCK_TAGS = {"glitch", "static", "radio", "tv", "distortion", "distorted", "noise", "error", "buzz", "screech", "alarm", "siren",
               "voice", "voices", "vocal", "vocals", "male", "female", "gasp", "yell", "scream", "laugh", "laughter", "announcer",
               "breath", "breaths", "breathing", "grunt", "cough", "sneeze", "whisper", "crowd", "cheer", "applause", "clap",
-              "child", "kid", "baby", "speech", "talking", "vox", "creature", "monster", "animal", "dog", "cat", "bird", "roar", "growl"}
+              "child", "kid", "baby", "speech", "talking", "vox", "creature", "monster", "animal", "dog", "cat", "bird", "roar", "growl",
+              # harsh or dramatic sounds that never suit a calm explainer (booms, explosions, punches, sub bass, braams, thunder ...)
+              "explosion", "boom", "bomb", "gun", "punch", "braam", "braams", "bram", "distorted", "clipped", "horror", "scary", "weapon",
+              "fight", "thunder", "rumble", "laser", "zap", "sub", "bass", "kick", "drum", "drums", "cinematic", "artillery", "missile", "metal", "metallic"}
+# sound words the planner may ask for that are never played (too loud, dramatic or noisy); the cue is simply skipped
+UNSAFE_WORDS = {"explosion", "explode", "exploding", "thunder", "lightning", "storm", "punch", "slap", "boing", "cork", "bass", "boom", "braam", "bang",
+                "airplane", "plane", "jet", "suspense", "heartbeat", "cheer", "applause", "drum", "drums", "wind", "crackle", "fire", "bird", "birds",
+                "chirp", "splash", "water", "brush", "flutter", "flag", "crowd", "gasp", "buzzer", "alarm", "siren", "horn", "slam", "impact", "hit",
+                "thud", "stab", "kick", "roar", "scream", "glitch", "static", "noise", "sizzle", "foghorn", "cinematic", "dramatic", "epic", "stinger"}
 BLOCK_IDS = {"freesound:534695"}
-# hand-picked hook hits (checked by ear/loudness: short, punchy, no voices): big ones for the first beat and the knockout line, medium ones for the other line changes
-HOOK_BIG = ["freesound:47252", "freesound:59540", "freesound:697057", "sonniss:d89c1f4af7", "freesound:592039", "freesound:182429", "freesound:104183", "sonniss:8eca1be12a", "freesound:81148"]
-HOOK_MID = ["sonniss:7a0ad21e56", "freesound:523088", "sonniss:ceda655efe", "freesound:118513", "freesound:102130", "freesound:205938", "freesound:63138", "sonniss:a532fd4302"]
+# hand-picked hook hits: SOFT and clean (pops, pings, sparkles, light swooshes). The old booms, explosions and punches were removed on purpose.
+# Chosen by ear-free measurement (no clipping, no sub bass, no distortion) and by name; short, bright, friendly.
+HOOK_BIG = ["freesound:19284", "sonniss:6fcc864ab4", "freesound:715067", "freesound:511485", "freesound:717771", "freesound:243701"]
+HOOK_MID = ["freesound:401542", "freesound:245645", "sonniss:750a3fc964", "freesound:447910", "freesound:200469", "freesound:253168", "freesound:220212"]
 
 
 def _tokens(s: str) -> set[str]:

@@ -401,6 +401,14 @@ def narrate_two_voices(script: str, beats: list[dict], vo, out_dir: Path) -> dic
             if r_a > 0:
                 g = min(3.0, max(0.33, main_rms / r_a))
                 parts[pi] = np.clip(parts[pi] * g, -0.98, 0.98).astype(np.float32)
+    kg = float(getattr(vo, "kokoro_gain", 1.0) or 1.0)
+    if abs(kg - 1.0) > 1e-3:                                   # character A a little louder than the main voice
+        for pi in pending_a:
+            xa = parts[pi] * kg
+            pk = float(np.max(np.abs(xa))) if len(xa) else 0.0
+            if pk > 0.95:                                      # soft ceiling instead of hard clipping
+                xa = xa * (0.95 / pk)
+            parts[pi] = xa.astype(np.float32)
     audio = np.concatenate(parts) if parts else np.zeros(1, dtype=np.float32)
     out = out_dir / "voice.wav"
     _write_wav(out, audio)

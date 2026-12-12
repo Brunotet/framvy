@@ -257,6 +257,11 @@ def build(sid: str, mk: dict, aspect: float, st: float, dur: float, tf, ink=None
     t0 = st + 0.22
     end = st + dur - 0.08
     cdur = max(0.45, min(0.8, dur - 0.55))              # short hook scenes (1.5 s): the pen stroke is a little quicker, never abrupt
+    if mk.get("at") is not None:                         # synced: the pen starts when the narrator says the object's word (never later than the scene can hold)
+        try:
+            t0 = max(st + 0.08, min(float(mk["at"]) - 0.05, end - cdur - 0.1))
+        except (TypeError, ValueError):
+            pass
     parts, js = [], []
     rx = ry = None
 

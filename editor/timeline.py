@@ -19,7 +19,7 @@ from .captions import build_chunks, words_from_scenes
 from .config import ROOT, resolve_format
 from .schema import Job
 from . import sfxbank
-from .sfxlib import SfxLibrary, level_clip
+from .sfxlib import SfxLibrary, level_clip, UNSAFE_WORDS
 
 SFX_MAX_NUDGE = 0.6   # seconds a content sound may be pushed away from its cue to dodge a spoken word
 from .util import Ctx, probe_duration
@@ -152,6 +152,8 @@ def compile_job(job: Job, profile: dict, workdir: Path, ctx: Ctx):
             _mk = (getattr(s, "model_extra", None) or {}).get("mark")
             if isinstance(_mk, dict) and isinstance(_mk.get("box"), (list, tuple)) and len(_mk["box"]) == 4:
                 vis["mark"] = {"kind": str(_mk.get("kind") or "arrow"), "box": [float(x) for x in _mk["box"]], "blink": bool(_mk.get("blink"))}
+                if _mk.get("at") is not None:
+                    vis["mark"]["at"] = float(_mk["at"])
             if isinstance(s.focus, dict) and s.focus.get("at") is not None:
                 vis["focus"] = {"at": float(s.focus["at"]), "x": float(s.focus.get("x", 50)), "y": float(s.focus.get("y", 55)),
                                 "amount": float(s.focus.get("amount", 0.16))}
@@ -221,6 +223,9 @@ def compile_job(job: Job, profile: dict, workdir: Path, ctx: Ctx):
             name = nm0
         else:
             q0 = cue.get("query") or cue.get("id")
+            if not hot and q0 and (set(re.findall(r"[a-z0-9]+", str(q0).lower())) & UNSAFE_WORDS):
+                print(f"[sfx] skipped '{q0}' (too harsh for this channel)", flush=True)
+                continue
             exact = sfxbank.resolve(q0) if (q0 and " ".join(re.findall(r"[a-z0-9]+", str(q0).lower())) in sfxbank.VOCAB) else None
             want_len = max(0.3, float(cue["until"]) - float(cue["at"])) if cue.get("until") else None
             if exact and not hot:
@@ -264,7 +269,8 @@ def compile_job(job: Job, profile: dict, workdir: Path, ctx: Ctx):
             lv = level_clip(Path(m["path"]), workdir / "sfx_leveled" / f"{len(placed) + 1:02d}.wav", play)
             if lv:
                 src_path = lv
-        vol = cue.get("vol") or ({1: 0.88, 2: 0.74}.get(hot))
+        vol = cue.get("vol") or ({1: 0.60, 2: 0.50}.get(hot))
+        print(f"[sfx] {at:6.2f}s {cue['kind']:10s} {str(name)[:30]:30s} {m.get('id') or ''} vol={vol} play={play:.2f}", flush=True)
         placed.append({"name": name, "src": Path(src_path).resolve().as_uri(), "start": round(start, 3), "dur": round(play, 3),
                        "cut": cut, "scene": cue["scene"], "kind": cue["kind"], "vol": vol, "hot": hot})
         plan.append({"path": str(m["path"]), "delay": start, "trim": 0.0, "play": play,

@@ -33,6 +33,7 @@ class Voiceover(_Base):
     segments: Optional[list] = None
     kokoro_voice: Optional[str] = None      # e.g. "am_michael", "af_heart" (default: env KOKORO_VOICE or am_michael)
     kokoro_speed: float = 1.0
+    kokoro_gain: float = 1.0                # extra volume for the Kokoro voice (character A) on top of the match to the main voice, e.g. 1.4 = about +3 dB
     gap_ms: int = 140                       # silence between two speakers
 
 
