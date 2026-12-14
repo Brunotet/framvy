@@ -4,7 +4,7 @@ Both voices are synthetic and come out at 24 kHz, so they are clean but dull: no
 uneven weight. What makes a close-miked studio recording sound the way it does is the tone and the dynamics, so that is
 what this module does, per voice, before the two are joined:
 
-  low-end warmth (the proximity effect of a close mic)  ->  box/mud cut  ->  presence for clarity  ->  de-ess
+  low-end control (boom out, box out)  ->  presence for clarity  ->  de-ess
   ->  compression (the "compressed air" of a treated booth)  ->  re-sample to 48 kHz  ->  harmonic exciter + high shelf
   so the top octave exists again  ->  level match  ->  true limiter.
 
@@ -17,8 +17,8 @@ import os, subprocess
 import numpy as np
 
 SR_IN, SR_OUT = 24000, 48000
-MAIN_GAIN_DB = float(os.environ.get("MAIN_VOICE_GAIN_DB", "2.6"))   # main voice vs. voice A, on top of the old balance
-CEILING = 0.93
+MAIN_GAIN_DB = float(os.environ.get("MAIN_VOICE_GAIN_DB", "2.0"))   # main voice vs. voice A, on top of the old balance
+CEILING = 0.89
 
 # state read by timeline.py (same process): was the studio chain used, and how far did the main boost lift the track mean?
 STATE = {"used": False, "ref_boost_db": 0.0, "main_gain_db": 0.0, "report": []}
@@ -30,17 +30,17 @@ _BASE = ("highpass=f=80,afftdn=nr=9:nf=-48:tn=0,"
 # the whole old voice chain, used only to measure the level each run used to have (so voice A and the sound effects keep their balance)
 OLD_CHAIN = _BASE + "acompressor=threshold=-22dB:ratio=2.6:attack=8:release=140:makeup=2.5,alimiter=limit=0.93"
 CHAINS = {
-    # Kokoro: already crisp, so only a little warmth and air
+    # Kokoro: already crisp and light, so only a touch of warmth and air; its level and balance stay as they were
     "A": (_BASE + "acompressor=threshold=-22dB:ratio=2.6:attack=8:release=140:makeup=2.5,"
-          "equalizer=f=140:t=q:w=0.9:g=0.8,"
-          "aresample=48000,aexciter=level_in=1:level_out=1:amount=1.0:drive=8.5:blend=0:freq=7500:ceil=16000,"
-          "treble=g=1.5:f=9500"),
-    # Chatterbox: thinner and softer in the presence region, so more body, more presence, more air, firmer dynamics
-    "main": (_BASE + "equalizer=f=135:t=q:w=0.9:g=1.6,equalizer=f=320:t=q:w=1.1:g=-1.8,"
-             "equalizer=f=3600:t=q:w=0.9:g=2.4,equalizer=f=5200:t=q:w=1.1:g=1.0,"
+          "equalizer=f=140:t=q:w=0.9:g=0.5,"
+          "aresample=48000,aexciter=level_in=1:level_out=1:amount=0.8:drive=8.5:blend=0:freq=7500:ceil=16000,"
+          "treble=g=1.0:f=9000"),
+    # Chatterbox: deep and chesty (its 160-320 Hz band sits ~7 dB above Kokoro's), so the boom is taken out instead of
+    # adding warmth; firmer compression; the missing top octave is rebuilt
+    "main": (_BASE + "equalizer=f=190:t=q:w=0.8:g=-4,equalizer=f=130:t=q:w=1.0:g=-1.0,equalizer=f=420:t=q:w=1.0:g=-1.0,"
              "acompressor=threshold=-24dB:ratio=3:attack=5:release=120:makeup=3:knee=3,"
-             "aresample=48000,aexciter=level_in=1:level_out=1:amount=1.5:drive=8.5:blend=0:freq=7000:ceil=16000,"
-             "treble=g=2.2:f=9000"),
+             "aresample=48000,aexciter=level_in=1:level_out=1:amount=1.2:drive=8.5:blend=0:freq=7000:ceil=16000,"
+             "treble=g=1.0:f=9000"),
 }
 
 
