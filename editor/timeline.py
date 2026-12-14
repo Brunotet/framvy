@@ -75,6 +75,9 @@ def compile_job(job: Job, profile: dict, workdir: Path, ctx: Ctx):
         music_cfg.update({k: v for k, v in job.music.model_dump().items() if v is not None})
     music_path = fetch(music_cfg.get("url"), music_cfg.get("path"), assets_dir, ctx) if (
         music_cfg.get("url") or music_cfg.get("path")) else None
+    if music_path and not _switch("music"):
+        print("[audio] background music is switched off (editor/switches.json: music=false); rendering voice and sound effects only")
+        music_path, music_cfg = None, {}
     if music_path:
         from .mastering import level_music
         music_path = level_music(Path(music_path), Path(music_path).with_name("music_leveled.wav"))
@@ -342,6 +345,18 @@ def _speech_segments(voice_path, words: list, total: float) -> list:
         except Exception:
             pass
     return [[0.0, total]] if voice_path else []
+
+
+def _switch(name: str, default: bool = True) -> bool:
+    """One-line on/off switches kept in editor/switches.json (env SWITCH_<NAME>=0/1 overrides the file)."""
+    import os
+    env = os.environ.get("SWITCH_" + name.upper())
+    if env is not None and env != "":
+        return env.strip().lower() not in ("0", "false", "no", "off")
+    try:
+        return bool(json.loads(Path(__file__).with_name("switches.json").read_text()).get(name, default))
+    except Exception:
+        return default
 
 
 def _audio_timeline(voice_path, music_path, music_cfg: dict, job, words: list, total: float, placed: list, ctx: Ctx):
