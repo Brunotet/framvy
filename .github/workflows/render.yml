@@ -125,6 +125,7 @@ jobs:
           RENDER_ID: ${{ inputs.render_id }}
           CHANNEL: ${{ inputs.channel }}
           SKIP_UPLOAD: ${{ inputs.skip_upload }}
+          STEMS: ${{ inputs.skip_upload == 'true' && '1' || '0' }}     # test renders keep the separate sound tracks (voice, music) for measuring
           MODAL_TTS_URL: ${{ secrets.MODAL_TTS_URL }}        # optional: defaults to your Chatterbox endpoint
           QWEN_IMAGE_URL: ${{ secrets.QWEN_IMAGE_URL }}      # optional: defaults to your Qwen Image 2.1 endpoint
           QWEN_BATCH_URL: ${{ secrets.QWEN_BATCH_URL }}      # optional: defaults to the batch URL in channels/default.yaml
@@ -156,6 +157,8 @@ jobs:
           [ -n "$f" ] || exit 0
           d=$(mktemp -d)
           cp "$f" "$d/${RENDER_ID:-test}.mp4"
+          s=$(dirname "$f")/stems
+          [ -d "$s" ] && cp -r "$s" "$d/stems" || true
           cd "$d"
           git init -q; git checkout -q -b testvideo
           git config user.name "preview"; git config user.email "preview@users.noreply.github.com"
@@ -183,4 +186,4 @@ jobs:
         with:
           name: render-output
           path: out/**
-          retention-days: 7
+          retention-days: 2     # the finished video lives on R2; artifacts only help debugging and count against the free 500 MB quota

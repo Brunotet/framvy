@@ -66,7 +66,8 @@ def compile_job(job: Job, profile: dict, workdir: Path, ctx: Ctx):
             ctx.warn("voiceover could not be fetched; rendering without it")
     if voice_path:
         from .mastering import clean_voice
-        voice_path = clean_voice(Path(voice_path), Path(voice_path).with_name("voice_clean.wav"))
+        from . import studio
+        voice_path = clean_voice(Path(voice_path), Path(voice_path).with_name("voice_clean.wav"), studio=studio.STATE["used"])
     voice_dur = probe_duration(voice_path) if voice_path else 0.0
 
     music_cfg = {**(profile.get("music") or {})}
@@ -353,6 +354,10 @@ def _audio_timeline(voice_path, music_path, music_cfg: dict, job, words: list, t
         out["voice"] = {"src": Path(voice_path).resolve().as_uri(), "gain": float(job.voiceover.gain if job.voiceover else 1.0),
                         "dur": probe_duration(Path(voice_path))}
         out["voice_db"] = _mean_db(Path(voice_path))
+        from . import studio
+        if studio.STATE["used"] and out["voice_db"] is not None:
+            # the studio chain lifted the main voice; the music bed keeps following the level the voice had before that
+            out["voice_db"] -= studio.STATE["ref_boost_db"]
     if music_path:
         out["music"] = {"src": Path(music_path).resolve().as_uri(), "dur": probe_duration(Path(music_path))}
         out["music_db"] = _mean_db(Path(music_path))

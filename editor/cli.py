@@ -6,7 +6,7 @@ python -m editor.cli --job job.json [--out out] [--dry-run]
   The job may carry presigned_put_url + public_video_url: the video is PUT there and public_video_url is returned.
 """
 from __future__ import annotations
-import argparse, json, shutil, sys, traceback
+import argparse, json, os, shutil, sys, traceback
 from pathlib import Path
 
 import requests
@@ -118,6 +118,13 @@ def main(argv=None) -> int:
             if mastered != final:
                 shutil.move(str(mastered), str(final))
             result.update(status="ok", video_path=str(final), duration=timeline["duration"])
+            if os.environ.get("STEMS") == "1":              # test renders only: keep the separate sound tracks for measuring
+                sd = out_dir / "stems"
+                sd.mkdir(exist_ok=True)
+                for nm in ("voice_raw.wav", "voice_polished.wav", "voice_clean.wav", "music_leveled.wav"):
+                    for f in work.rglob(nm):
+                        shutil.copy(f, sd / nm)
+                        break
             if raw.get("presigned_put_url") and not skip_upload:
                 print("[4/4] uploading to R2 (presigned URL)", flush=True)
                 if put_presigned(final, raw["presigned_put_url"], ctx):

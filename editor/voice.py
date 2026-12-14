@@ -351,6 +351,41 @@ def _clean_segments(segments: list) -> list:
     return out
 
 
+def _studio_join(parts, kinds, out_dir: Path, vo):
+    """Polish every voice run on its own (see editor/studio.py), lift the main voice, join at 48 kHz.
+    Word times need no change: every polished run keeps exactly 2x its 24 kHz sample count."""
+    import numpy as np
+    from . import studio
+    main_db = float(getattr(vo, "main_gain_db", None) if getattr(vo, "main_gain_db", None) is not None else studio.MAIN_GAIN_DB)
+    base, final, rep = [], [], []
+    for x, k in zip(parts, kinds):
+        if k == "gap":
+            z = np.zeros(len(x) * 2, dtype=np.float32)
+            base.append(z)
+            final.append(z)
+            continue
+        y = studio.polish(x, k)
+        base.append(y)
+        final.append(studio.boost(y, main_db) if k == "main" else y)
+    ref, fin = np.concatenate(base), np.concatenate(final)
+    rr, rf = studio._rms(ref), studio._rms(fin)
+    studio.STATE.update(used=True, main_gain_db=main_db, ref_boost_db=float(20 * np.log10(rf / rr)) if rr > 0 and rf > 0 else 0.0)
+    for k in ("A", "main"):
+        raw = [x for x, kk in zip(parts, kinds) if kk == k]
+        pol = [y for y, kk in zip(final, kinds) if kk == k]
+        if raw:
+            rep.append(studio.spectrum_note(np.concatenate(raw), 24000, f"{k} before"))
+            rep.append(studio.spectrum_note(np.concatenate(pol), 48000, f"{k} after"))
+    studio.STATE["report"] = rep
+    print(f"[studio] main voice +{main_db:.1f} dB, whole track +{studio.STATE['ref_boost_db']:.2f} dB (music follows the old level)", flush=True)
+    for line in rep:
+        print("[studio] " + line, flush=True)
+    if os.environ.get("STEMS") == "1":                           # test renders: keep the raw and the polished voices for analysis
+        for name, arr, sr in (("voice_raw.wav", np.concatenate(parts), 24000), ("voice_polished.wav", fin, 48000)):
+            _write_wav(out_dir / name, arr, sr)
+    return fin
+
+
 def narrate_two_voices(script: str, beats: list[dict], vo, out_dir: Path) -> dict:
     """Main voice (Chatterbox/Modal) + a second voice (Kokoro). Each run of lines is voiced on its own, the audio is
     joined with a short gap, and every word time is shifted to its place in the joined track. The scenes' text still
@@ -365,6 +400,7 @@ def narrate_two_voices(script: str, beats: list[dict], vo, out_dir: Path) -> dic
     out_dir.mkdir(parents=True, exist_ok=True)
     main_rms = None
     pending_a = []                         # Kokoro audio is levelled against the main voice once that is known
+    kinds = []                             # 'gap' | 'A' | 'main', parallel to parts (the studio polish treats the voices differently)
     for i, sg in enumerate(segs):
         used_kokoro = False
         if sg["speaker"] == "A":
@@ -387,12 +423,14 @@ def narrate_two_voices(script: str, beats: list[dict], vo, out_dir: Path) -> dic
                 main_rms = _rms(x)
         if parts:
             parts.append(gap)
+            kinds.append("gap")
             t += len(gap) / SR
         for q in w:
             words.append({"word": q["word"], "start": t + float(q["start"]), "end": t + float(q["end"])})
         if used_kokoro:
             pending_a.append(len(parts))
         parts.append(x)
+        kinds.append("A" if used_kokoro else "main")
         t += len(x) / SR
     # level Kokoro lines to the main voice (same perceived loudness), never boost more than x3 or clip
     if main_rms:
@@ -409,9 +447,17 @@ def narrate_two_voices(script: str, beats: list[dict], vo, out_dir: Path) -> dic
             if pk > 0.95:                                      # soft ceiling instead of hard clipping
                 xa = xa * (0.95 / pk)
             parts[pi] = xa.astype(np.float32)
-    audio = np.concatenate(parts) if parts else np.zeros(1, dtype=np.float32)
     out = out_dir / "voice.wav"
-    _write_wav(out, audio)
+    audio, out_sr = None, SR
+    if parts and os.environ.get("STUDIO_VOICE", "1") != "0" and getattr(vo, "studio", True) is not False:
+        try:
+            audio, out_sr = _studio_join(parts, kinds, out_dir, vo), 48000
+        except Exception as ex:  # noqa
+            print(f"[studio] skipped, plain voices used: {ex}", flush=True)
+            audio, out_sr = None, SR
+    if audio is None:
+        audio = np.concatenate(parts) if parts else np.zeros(1, dtype=np.float32)
+    _write_wav(out, audio, out_sr)
     flat = [{"word": q["word"], "start": q["start"], "end": q["end"]} for q in words]
     timed = assign_timing(beats, flat, debug=os.environ.get("DEBUG_TIMING") == "1")
     outw = [{"w": q["word"], "start": float(q["start"]), "end": float(q["end"])} for q in flat]
