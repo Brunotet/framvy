@@ -37,6 +37,7 @@ SFX_VOL = {                      # per-sound level (all clips are pre-leveled to
 }
 SFX_VOL_DEFAULT = 0.52
 SFX_UNDER_SPEECH = 0.92          # extra factor for a sound that starts while the voice is speaking
+SFX_BOOST = 1.35                 # all sound effects +2.6 dB: just enough to be clearly audible next to the studio-polished voices (voice-only mix, music off)
 SFX_CUT_FADE = 0.08              # fade-out (s) for a sound that is cut short by its scene
 MASTER_TRUEPEAK_DB = -1.5        # delivery ceiling (dBTP) of the master bus; lookahead/release below
 MASTER_LOOKAHEAD_MS, MASTER_RELEASE_MS = 3, 80
@@ -199,6 +200,7 @@ def _audio_markup(timeline: dict, assets: Path, seen: dict) -> tuple[str, str]:
         vol = float(sx.get("vol") or SFX_VOL.get(sx["name"], SFX_VOL_DEFAULT))
         if sx["kind"] != "transition" and any(a < sx["start"] + float(sx["dur"]) and sx["start"] < b for a, b in speech):
             vol *= SFX_UNDER_SPEECH
+        vol = min(1.0, vol * SFX_BOOST)
         lane = ""
         if sx.get("cut"):
             d = float(sx["dur"])
