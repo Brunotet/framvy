@@ -186,6 +186,13 @@ def _audio_markup(timeline: dict, assets: Path, seen: dict) -> tuple[str, str]:
             # the gain a job asks for (the Brain's Music Patch sends 0.6) is only a CEILING: the measured level above decides, because 0.6 put the bed
             # about 15 dB under the voice while talking and 11 dB under it after the last phrase, far too present for a background bed
             base = min(base, float(au["music_gain"]))
+        try:
+            if voice and au.get("voice_db") is not None and au.get("music_db") is not None:
+                open_db = 20 * math.log10(max(base, 1e-6)) + float(au["music_db"]) - float(au["voice_db"])
+                print(f"[audio] music bed: volume {base:.3f} (job gain {au.get('music_gain')}), {open_db:.1f} dB vs the voice in pauses, "
+                      f"{open_db - MUSIC_DUCK_DB:.1f} dB while the voice speaks")
+        except Exception:
+            pass
         pts = _music_curve(speech, total, bool(voice))
         src = _copy_asset(music["src"], assets, seen)
         md = float(music.get("dur") or 0) or total
