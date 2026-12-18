@@ -22,8 +22,8 @@ from . import mapdata, maps_hf, marks
 # Linear volumes: 1.0 = unity, 0.5 = -6 dB, 0.25 = -12 dB, 0.1 = -20 dB.
 # ======================================================================================================
 VOICE_VOL = 1.0                  # voice-over (times the job's voiceover.gain)
-MUSIC_OPEN_BELOW_VOICE_DB = -12.5  # music level in the pauses, relative to the voice's mean level (auto-leveled)
-MUSIC_DUCK_DB = 8.5              # extra dip while the voice speaks -> ducked music sits about -21 dB under the voice
+MUSIC_OPEN_BELOW_VOICE_DB = -14.5  # music level in the pauses, relative to the voice's mean level (auto-leveled)
+MUSIC_DUCK_DB = 6.0              # extra dip while the voice speaks -> ducked music sits about -19 dB under the voice (a 6 dB swing pumps less than 8.5)
 MUSIC_VOL_FALLBACK = 0.17        # data-volume of the bed when levels cannot be measured (no ffmpeg)
 MUSIC_VOL_MIN, MUSIC_VOL_MAX = 0.055, 0.42
 MUSIC_VOL_NO_VOICE = 0.31        # bed volume when the video has no voice-over at all
@@ -176,14 +176,23 @@ def _audio_markup(timeline: dict, assets: Path, seen: dict) -> tuple[str, str]:
 
     music = au.get("music")
     if music:
-        if au.get("music_gain") is not None:
-            base = float(au["music_gain"])                       # explicit job gain wins
-        elif voice and au.get("voice_db") is not None and au.get("music_db") is not None:
+        if voice and au.get("voice_db") is not None and au.get("music_db") is not None:
             target = float(au["voice_db"]) + MUSIC_OPEN_BELOW_VOICE_DB
             base = 10 ** ((target - float(au["music_db"])) / 20)
             base = min(MUSIC_VOL_MAX, max(MUSIC_VOL_MIN, base))
         else:
             base = MUSIC_VOL_FALLBACK if voice else MUSIC_VOL_NO_VOICE
+        if au.get("music_gain") is not None:
+            # the gain a job asks for (the Brain's Music Patch sends 0.6) is only a CEILING: the measured level above decides, because 0.6 put the bed
+            # about 15 dB under the voice while talking and 11 dB under it after the last phrase, far too present for a background bed
+            base = min(base, float(au["music_gain"]))
+        try:
+            if voice and au.get("voice_db") is not None and au.get("music_db") is not None:
+                open_db = 20 * math.log10(max(base, 1e-6)) + float(au["music_db"]) - float(au["voice_db"])
+                print(f"[audio] music bed: volume {base:.3f} (job gain {au.get('music_gain')}), {open_db:.1f} dB vs the voice in pauses, "
+                      f"{open_db - MUSIC_DUCK_DB:.1f} dB while the voice speaks")
+        except Exception:
+            pass
         pts = _music_curve(speech, total, bool(voice))
         src = _copy_asset(music["src"], assets, seen)
         md = float(music.get("dur") or 0) or total
