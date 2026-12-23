@@ -35,12 +35,21 @@ class Voiceover(_Base):
     kokoro_speed: float = 1.0
     kokoro_gain: float = 1.0                # extra volume for the Kokoro voice (character A) on top of the match to the main voice, e.g. 1.4 = about +3 dB
     gap_ms: int = 140                       # silence between two speakers
+    # WHO SPEAKS THE MAIN LINES: "chatterbox" (Modal, the old behaviour) or "kokoro" (free, runs on the runner's CPU, same engine as voice A).
+    # With "kokoro" the whole video is voiced by Kokoro; if Kokoro fails for a line it falls back to Chatterbox so a render is never lost.
+    narrator_engine: str = "chatterbox"
+    narrator_voice: Optional[str] = None    # Kokoro voice of the main narrator (default env NARRATOR_VOICE or bm_fable: a deep, warm British baritone)
+    narrator_speed: float = 0.93            # Kokoro speaking speed of the main narrator
+    narrator_pause_scale: float = 1.0       # 1.0 = the default pauses between sentences (about 0.3 s after a full stop)
 
 
 class Music(_Base):
     url: Optional[str] = None
     path: Optional[str] = None
     gain: Optional[float] = None
+    # ON-DEMAND MUSIC: synth=true makes an original track for THIS video (editor/musicgen.py), following each scene's `mood`.
+    synth: bool = False
+    seed: Optional[str] = None             # same seed = same track (default: the job id)
 
 
 class Popup(_Base):
@@ -87,6 +96,7 @@ class Scene(_Base):
     transition: Optional[str] = None            # cut fade whip zoom flash
     character: Optional[Union[bool, str, dict]] = None  # True | "pose" | {"pose","side","action"}
     focus: Optional[dict] = None                # slow punch-in when a keyword is spoken: {"word": "diamond", "x": 50, "y": 55, "amount": 0.16}
+    mood: Optional[str] = None                  # calm | curious | tense | reveal | wonder | upbeat: what the on-demand music does under this scene
     map: Optional[dict] = None                  # code-drawn map scene: {"place": "Japan", "flag": true, "icons": ["factory"]}
 
     @field_validator("sfx", mode="before")

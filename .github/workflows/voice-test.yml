@@ -6,8 +6,14 @@ on:
       kokoro_voice:
         default: "am_michael"
         required: false
+      narrator_engine:
+        default: "kokoro"
+        required: false
+      narrator_voice:
+        default: "bm_fable"
+        required: false
 permissions:
-  contents: read
+  contents: write
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -29,9 +35,11 @@ jobs:
         env:
           MODAL_TTS_URL: ${{ secrets.MODAL_TTS_URL }}
           KOKORO_VOICE: ${{ inputs.kokoro_voice }}
+          NARRATOR_ENGINE: ${{ inputs.narrator_engine }}
+          NARRATOR_VOICE: ${{ inputs.narrator_voice }}
         run: |
           python - <<'PY'
-          import json, pathlib, sys
+          import json, os, pathlib, sys
           sys.path.insert(0, ".")
           from editor.schema import Voiceover
           from editor.voice import narrate
@@ -43,7 +51,7 @@ jobs:
             {"speaker": "main", "text": "A slogan. Follow for more."},
           ]
           script = " ".join(s["text"] for s in segs)
-          vo = Voiceover(script=script, voice="zin", segments=segs)
+          vo = Voiceover(script=script, voice="zin", segments=segs, narrator_engine=os.environ.get("NARRATOR_ENGINE", "chatterbox"))
           beats = [{"text": segs[0]["text"]}, {"text": segs[1]["text"]}, {"text": segs[2]["text"]}, {"text": segs[3]["text"]}, {"text": segs[4]["text"]}]
           out = pathlib.Path("vt"); out.mkdir(exist_ok=True)
           r = narrate(script, beats, vo, out)
@@ -74,6 +82,32 @@ jobs:
               r = v.kokoro_line("Come on, keep walking. Ten thousand steps a day. Everybody knows that.", Path("vt") / f"k_{voice}.wav", voice, 1.0)
               print("PITCH", voice, f0(Path("vt") / f"k_{voice}.wav"), round(len(r["audio"]) / v.SR, 2), "s")
           PY
+      - name: Music sample (on-demand synth, every mood)
+        run: |
+          python - <<'PY'
+          import sys, time
+          sys.path.insert(0, ".")
+          from editor import musicgen as mg
+          t = time.time()
+          spans = [(0, 9, "curious"), (9, 20, "calm"), (20, 30, "tense"), (30, 41, "reveal"), (41, 50, "wonder"), (50, 58, "upbeat")]
+          x, info = mg.generate(58, spans, seed="sample-1")
+          mg.write_wav("vt/music_sample.wav", x)
+          print(info, round(time.time() - t, 1), "s")
+          PY
+      - name: Make mp3 copies
+        run: |
+          for f in vt/voice.wav vt/music_sample.wav; do ffmpeg -y -loglevel error -i "$f" -b:a 128k "${f%.wav}.mp3"; done
+          ffmpeg -hide_banner -nostats -i vt/voice.mp3 -af ebur128=peak=true -f null - 2>&1 | grep -E "I:|LRA:|Peak:" | tail -3
+          ls -la vt/*.mp3
+      - name: Publish samples to branch voicetest
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          d=$(mktemp -d); cp vt/voice.mp3 vt/music_sample.mp3 "$d"/ 2>/dev/null || true
+          cd "$d"; git init -q; git checkout -q -b voicetest
+          git config user.name "preview"; git config user.email "preview@users.noreply.github.com"
+          git add . && git commit -qm "voice test samples" && git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" voicetest || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:

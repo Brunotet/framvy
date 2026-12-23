@@ -9,7 +9,7 @@ what this module does, per voice, before the two are joined:
   so the top octave exists again  ->  level match  ->  true limiter.
 
 Voice A (Kokoro) is kept at exactly the level it had before (the person who set this up likes it): only its tone changes.
-The main voice (Chatterbox on Modal) is brought up by MAIN_GAIN_DB on top of that. Every step falls back to a plain
+The main voice (Chatterbox on Modal, or the Kokoro narrator "N") is brought up by MAIN_GAIN_DB on top of that. Every step falls back to a plain
 48 kHz copy if ffmpeg is missing or fails, so a render is never lost to polish.
 """
 from __future__ import annotations
@@ -37,6 +37,14 @@ CHAINS = {
           "treble=g=1.0:f=9000"),
     # Chatterbox: deep and chesty (its 160-320 Hz band sits ~7 dB above Kokoro's), so the boom is taken out instead of
     # adding warmth; firmer compression; the missing top octave is rebuilt
+    # Kokoro narrator (deep, warm baritone, voice bm_fable): the chain of the story channel's narrator - warmth shelf, presence, a little box
+    # removed, a softened top, gentle 2.2:1 compression - on top of the base clean-up. No exciter: the warm, close sound is the point.
+    "N": ("highpass=f=70,afftdn=nr=6:nf=-50:tn=0,"
+          "bass=g=2.5:f=180:t=s:w=0.7,equalizer=f=420:t=q:w=1.0:g=-1.5,equalizer=f=3200:t=q:w=0.9:g=2,"
+          "deesser=i=0.3:m=0.5:f=0.5:s=o,"
+          "treble=g=-2:f=9500:t=s:w=0.7,"
+          "acompressor=threshold=-27dB:ratio=2.2:attack=50:release=200:makeup=2.5:knee=4,"
+          "aresample=48000"),
     "main": (_BASE + "equalizer=f=190:t=q:w=0.8:g=-4,equalizer=f=130:t=q:w=1.0:g=-1.0,equalizer=f=420:t=q:w=1.0:g=-1.0,"
              "acompressor=threshold=-24dB:ratio=3:attack=5:release=120:makeup=3:knee=3,"
              "aresample=48000,aexciter=level_in=1:level_out=1:amount=1.2:drive=8.5:blend=0:freq=7000:ceil=16000,"

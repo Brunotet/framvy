@@ -221,6 +221,9 @@ def narrate(script: str, beats: list[dict], vo, out_dir: Path) -> dict:
     With voiceover.segments set, two voices are used (see narrate_two_voices)."""
     if getattr(vo, "segments", None):
         return narrate_two_voices(script, beats, vo, out_dir)
+    if str(getattr(vo, "narrator_engine", "chatterbox")).lower() == "kokoro":
+        vo.segments = [{"speaker": "main", "text": script}]          # one voice, but through the same Kokoro + studio path
+        return narrate_two_voices(script, beats, vo, out_dir)
     r = _main_tts(script, out_dir / "voice.wav", vo)
     timed = assign_timing(beats, r["words"], debug=os.environ.get("DEBUG_TIMING") == "1")
     words = [{"w": w["word"], "start": float(w["start"]), "end": float(w["end"])} for w in r["words"]]
@@ -314,10 +317,65 @@ def _proportional_words(text: str, duration: float) -> list:
     return out
 
 
+def _kokoro_lang(voice: str) -> str:
+    return "en-gb" if str(voice).startswith("b") else "en-us"
+
+
+# pauses after a sentence, by its closing mark (seconds). Shorts pace: shorter than the cinematic story channel, longer than Kokoro's own gap.
+NARRATOR_PAUSE = {".": 0.30, "?": 0.34, "!": 0.28, "\u2026": 0.40, ";": 0.22, ":": 0.22}
+NARRATOR_PAUSE_DEFAULT = 0.26
+_SENT_SPLIT = re.compile(r"(?<=[.!?\u2026])[\"\u201d')\]]*\s+")
+
+
+def _sentences(text: str) -> list:
+    out = [q.strip() for q in _SENT_SPLIT.split(text.strip()) if q.strip()]
+    return out or [text.strip()]
+
+
+def kokoro_narrator_run(text: str, out_path: Path, voice: str, speed: float, pause_scale: float = 1.0) -> dict:
+    """The main narrator in Kokoro: one sentence at a time (each keeps its own natural intonation), joined with pauses that follow the
+    punctuation, never a fixed gap. Word times are exact per sentence (its real start in the joined audio), then checked against the audio
+    itself like every other voice. Returns {"audio": float32 24 kHz, "words": [{word,start,end}]}."""
+    import numpy as np
+    eng = _kokoro_engine()
+    lang = _kokoro_lang(voice)
+    parts, words, t = [], [], 0.0
+    sents = _sentences(text)
+    for i, sent in enumerate(sents):
+        samples, sr = eng.create(sent, voice=voice, speed=speed, lang=lang)
+        x = np.asarray(samples, dtype=np.float32)
+        if sr != SR:
+            idx = np.linspace(0, len(x) - 1, int(len(x) * SR / sr))
+            x = np.interp(idx, np.arange(len(x)), x).astype(np.float32)
+        x, _ = _trim(x, keep_ms=30)
+        if len(x) == 0:
+            continue
+        for q in _proportional_words(sent, len(x) / SR):
+            words.append({"word": q["word"], "start": t + q["start"], "end": t + q["end"]})
+        parts.append(x)
+        t += len(x) / SR
+        if i < len(sents) - 1:
+            gap = NARRATOR_PAUSE.get(sent.rstrip("\"\u201d')]")[-1:], NARRATOR_PAUSE_DEFAULT) * max(0.0, pause_scale)
+            parts.append(np.zeros(int(SR * gap), dtype=np.float32))
+            t += gap
+    if not parts:
+        raise ValueError("Kokoro produced no audio for the narration")
+    x = np.concatenate(parts)
+    _write_wav(out_path, x)
+    try:
+        heard = _whisper_times(out_path)
+        if heard:
+            words, note = retime_words(words, heard)
+            print(f"[kokoro-narrator] {note}", flush=True)
+    except Exception as ex:  # noqa
+        print(f"[kokoro-narrator] measuring skipped: {ex}", flush=True)
+    return {"audio": x, "words": words}
+
+
 def kokoro_line(text: str, out_path: Path, voice: str, speed: float = 1.0) -> dict:
     """One Kokoro line -> trimmed 24 kHz wav + word times (measured from the audio itself, proportional as the fallback)."""
     eng = _kokoro_engine()
-    samples, sr = eng.create(text, voice=voice, speed=speed, lang="en-us")
+    samples, sr = eng.create(text, voice=voice, speed=speed, lang=_kokoro_lang(voice))
     import numpy as np
     x = np.asarray(samples, dtype=np.float32)
     if sr != SR:  # Kokoro is 24 kHz; resample defensively
@@ -366,11 +424,11 @@ def _studio_join(parts, kinds, out_dir: Path, vo):
             continue
         y = studio.polish(x, k)
         base.append(y)
-        final.append(studio.boost(y, main_db) if k == "main" else y)
+        final.append(studio.boost(y, main_db) if k in ("main", "N") else y)
     ref, fin = np.concatenate(base), np.concatenate(final)
     rr, rf = studio._rms(ref), studio._rms(fin)
     studio.STATE.update(used=True, main_gain_db=main_db, ref_boost_db=float(20 * np.log10(rf / rr)) if rr > 0 and rf > 0 else 0.0)
-    for k in ("A", "main"):
+    for k in ("A", "N", "main"):
         raw = [x for x, kk in zip(parts, kinds) if kk == k]
         pol = [y for y, kk in zip(final, kinds) if kk == k]
         if raw:
@@ -395,12 +453,14 @@ def narrate_two_voices(script: str, beats: list[dict], vo, out_dir: Path) -> dic
     if not segs:
         raise ValueError("voiceover.segments is empty")
     kvoice = vo.kokoro_voice or os.environ.get("KOKORO_VOICE") or "am_michael"
+    kokoro_main = str(getattr(vo, "narrator_engine", "chatterbox")).lower() == "kokoro"
+    nvoice = vo.narrator_voice or os.environ.get("NARRATOR_VOICE") or "bm_fable"
     gap = np.zeros(int(SR * max(0, int(vo.gap_ms)) / 1000), dtype=np.float32)
     notes, parts, words, t = [], [], [], 0.0
     out_dir.mkdir(parents=True, exist_ok=True)
     main_rms = None
     pending_a = []                         # Kokoro audio is levelled against the main voice once that is known
-    kinds = []                             # 'gap' | 'A' | 'main', parallel to parts (the studio polish treats the voices differently)
+    kinds = []                             # 'gap' | 'A' | 'N' (Kokoro narrator) | 'main' (Chatterbox), parallel to parts (the studio polish treats the voices differently)
     for i, sg in enumerate(segs):
         used_kokoro = False
         if sg["speaker"] == "A":
@@ -411,7 +471,16 @@ def narrate_two_voices(script: str, beats: list[dict], vo, out_dir: Path) -> dic
             except Exception as ex:  # noqa
                 notes.append(f"Kokoro unavailable ({str(ex)[:120]}); line {i} was voiced by the main voice")
                 print(f"[kokoro] {ex} -> main voice for this line", flush=True)
-        if not used_kokoro:
+        used_narrator = False
+        if sg["speaker"] != "A" and kokoro_main:
+            try:
+                r = kokoro_narrator_run(sg["text"], out_dir / f"seg{i}_n.wav", nvoice, vo.narrator_speed, vo.narrator_pause_scale)
+                x, w = r["audio"], r["words"]
+                used_narrator = True
+            except Exception as ex:  # noqa
+                notes.append(f"Kokoro narrator unavailable ({str(ex)[:120]}); line {i} was voiced by Chatterbox")
+                print(f"[kokoro-narrator] {ex} -> Chatterbox for this line", flush=True)
+        if not used_kokoro and not used_narrator:
             r = _main_tts(sg["text"], out_dir / f"seg{i}_main.wav", vo)
             x, lead = _trim(_read_audio(r["audio_path"]))
             # the lead-in silence was cut: move the word times with it
@@ -419,8 +488,8 @@ def narrate_two_voices(script: str, beats: list[dict], vo, out_dir: Path) -> dic
                  for q in r["words"]]
             if r.get("note"):
                 notes.append(r["note"])
-            if main_rms is None:
-                main_rms = _rms(x)
+        if main_rms is None and not used_kokoro:
+            main_rms = _rms(x)
         if parts:
             parts.append(gap)
             kinds.append("gap")
@@ -430,7 +499,7 @@ def narrate_two_voices(script: str, beats: list[dict], vo, out_dir: Path) -> dic
         if used_kokoro:
             pending_a.append(len(parts))
         parts.append(x)
-        kinds.append("A" if used_kokoro else "main")
+        kinds.append("A" if used_kokoro else ("N" if used_narrator else "main"))
         t += len(x) / SR
     # level Kokoro lines to the main voice (same perceived loudness), never boost more than x3 or clip
     if main_rms:
@@ -461,6 +530,8 @@ def narrate_two_voices(script: str, beats: list[dict], vo, out_dir: Path) -> dic
     flat = [{"word": q["word"], "start": q["start"], "end": q["end"]} for q in words]
     timed = assign_timing(beats, flat, debug=os.environ.get("DEBUG_TIMING") == "1")
     outw = [{"w": q["word"], "start": float(q["start"]), "end": float(q["end"])} for q in flat]
-    note = f"two voices: {len(segs)} runs ({sum(1 for s in segs if s['speaker'] == 'A')} Kokoro {kvoice}); " + "; ".join(notes)
+    n_nar = sum(1 for k in kinds if k == "N")
+    note = (f"two voices: {len(segs)} runs ({sum(1 for s in segs if s['speaker'] == 'A')} Kokoro {kvoice}"
+            + (f", {n_nar} Kokoro narrator {nvoice} @ {vo.narrator_speed}" if n_nar else "") + "); " + "; ".join(notes))
     print(f"[voice] {note}", flush=True)
     return {"audio_path": out, "words": outw, "beats": timed, "timing_note": note}
