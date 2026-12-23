@@ -6,8 +6,18 @@ on:
       kokoro_voice:
         default: "am_michael"
         required: false
+      narrator_engine:
+        default: "kokoro"
+        required: false
+      narrator_voice:
+        default: "bm_fable"
+        required: false
+      audition_voices:
+        description: "comma list of Kokoro voices to measure on real lines (when set, only the audition runs)"
+        default: ""
+        required: false
 permissions:
-  contents: read
+  contents: write
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -26,12 +36,15 @@ jobs:
           path: ~/.cache/kokoro
           key: kokoro-onnx-v1.0
       - name: Two-voice narration
+        if: ${{ inputs.audition_voices == '' }}
         env:
           MODAL_TTS_URL: ${{ secrets.MODAL_TTS_URL }}
           KOKORO_VOICE: ${{ inputs.kokoro_voice }}
+          NARRATOR_ENGINE: ${{ inputs.narrator_engine }}
+          NARRATOR_VOICE: ${{ inputs.narrator_voice }}
         run: |
           python - <<'PY'
-          import json, pathlib, sys
+          import json, os, pathlib, sys
           sys.path.insert(0, ".")
           from editor.schema import Voiceover
           from editor.voice import narrate
@@ -43,7 +56,7 @@ jobs:
             {"speaker": "main", "text": "A slogan. Follow for more."},
           ]
           script = " ".join(s["text"] for s in segs)
-          vo = Voiceover(script=script, voice="zin", segments=segs)
+          vo = Voiceover(script=script, voice="zin", segments=segs, narrator_engine=os.environ.get("NARRATOR_ENGINE", "chatterbox"))
           beats = [{"text": segs[0]["text"]}, {"text": segs[1]["text"]}, {"text": segs[2]["text"]}, {"text": segs[3]["text"]}, {"text": segs[4]["text"]}]
           out = pathlib.Path("vt"); out.mkdir(exist_ok=True)
           r = narrate(script, beats, vo, out)
@@ -51,6 +64,7 @@ jobs:
           PY
           ffprobe -v error -show_entries format=duration -of csv=p=0 vt/voice.wav
       - name: Pitch of each voice (tells whether the two voices are clearly different)
+        if: ${{ inputs.audition_voices == '' }}
         run: |
           python - <<'PY'
           import sys, glob, numpy as np
@@ -74,8 +88,95 @@ jobs:
               r = v.kokoro_line("Come on, keep walking. Ten thousand steps a day. Everybody knows that.", Path("vt") / f"k_{voice}.wav", voice, 1.0)
               print("PITCH", voice, f0(Path("vt") / f"k_{voice}.wav"), round(len(r["audio"]) / v.SR, 2), "s")
           PY
+      - name: Music sample (on-demand synth, every mood)
+        if: ${{ inputs.audition_voices == '' }}
+        run: |
+          python - <<'PY'
+          import sys, time
+          sys.path.insert(0, ".")
+          from editor import musicgen as mg
+          t = time.time()
+          spans = [(0, 9, "curious"), (9, 20, "calm"), (20, 30, "tense"), (30, 41, "reveal"), (41, 50, "wonder"), (50, 58, "upbeat")]
+          x, info = mg.generate(58, spans, seed="sample-1")
+          mg.write_wav("vt/music_sample.wav", x)
+          print(info, round(time.time() - t, 1), "s")
+          PY
+      - name: Make mp3 copies
+        if: ${{ inputs.audition_voices == '' }}
+        run: |
+          for f in vt/voice.wav vt/music_sample.wav; do ffmpeg -y -loglevel error -i "$f" -b:a 128k "${f%.wav}.mp3"; done
+          ffmpeg -hide_banner -nostats -i vt/voice.mp3 -af ebur128=peak=true -f null - 2>&1 | grep -E "I:|LRA:|Peak:" | tail -3
+          ls -la vt/*.mp3
+      - name: Publish samples to branch voicetest
+        if: ${{ always() && inputs.audition_voices == '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          d=$(mktemp -d); cp vt/voice.mp3 vt/music_sample.mp3 "$d"/ 2>/dev/null || true
+          cd "$d"; git init -q; git checkout -q -b voicetest
+          git config user.name "preview"; git config user.email "preview@users.noreply.github.com"
+          git add . && git commit -qm "voice test samples" && git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" voicetest || true
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: ${{ always() && inputs.audition_voices == '' }}
         with:
           name: voice-test
           path: vt/*.wav
+      - name: Audition voices
+        if: ${{ inputs.audition_voices != '' }}
+        env:
+          VOICES: ${{ inputs.audition_voices }}
+        run: |
+          python - <<'PY'
+          import os, re, sys, json, difflib
+          from pathlib import Path
+          import numpy as np
+          sys.path.insert(0, ".")
+          from editor import voice as v
+
+          A_LINES = ["Ten thousand steps a day. Everybody knows that.",
+                     "Wait. So the colour of the crayon was a rumour my whole life?"]
+          N_TEXT = ("And who told everybody? I know you are skeptical. Let us see where it all started. "
+                    "In nineteen sixty four, a Japanese company sold a small pedometer called the ten thousand steps meter. "
+                    "It was never a medical number. It was a slogan, and it worked so well that doctors started repeating it.")
+          def f0_track(x, sr):
+              out = []
+              for i in range(0, len(x) - 1440, 480):
+                  w = x[i:i + 1440] * np.hanning(1440)
+                  if np.sqrt(np.mean(w ** 2)) < 0.02: continue
+                  ac = np.correlate(w, w, "full")[1439:]
+                  lo, hi = int(sr / 400), int(sr / 70)
+                  k = lo + int(np.argmax(ac[lo:hi]))
+                  if ac[k] > 0.45 * ac[0]: out.append(sr / k)
+              return np.array(out)
+          def words_of(s): return re.findall(r"[a-z']+", s.lower())
+          fw = None
+          try:
+              from faster_whisper import WhisperModel
+              fw = WhisperModel("base.en", device="cpu", compute_type="int8")
+          except Exception as ex:
+              print("whisper unavailable:", ex)
+          rows = []
+          for voice in [q.strip() for q in os.environ["VOICES"].split(",") if q.strip()]:
+              try:
+                  for who, text, speed in (("A", " ".join(A_LINES), 1.08), ("N", N_TEXT, 0.97)):
+                      p = Path("aud") / f"{voice}_{who}.wav"; p.parent.mkdir(exist_ok=True)
+                      r = v.kokoro_narrator_run(text, p, voice, speed, 1.0)
+                      x = r["audio"]; sr = v.SR
+                      f = f0_track(x, sr)
+                      med = float(np.median(f)) if len(f) else 0
+                      iqr = float(12 * np.log2(np.percentile(f, 90) / np.percentile(f, 10))) if len(f) > 20 else 0
+                      wer = None
+                      if fw:
+                          segs, _ = fw.transcribe(str(p), language="en", beam_size=1)
+                          hyp = words_of(" ".join(s.text for s in segs)); ref = words_of(text)
+                          sm = difflib.SequenceMatcher(None, ref, hyp)
+                          wer = round(1 - sm.ratio(), 3)
+                      sp = np.sqrt(np.mean(x ** 2))
+                      hf = float(np.mean(np.abs(np.fft.rfft(x[: sr * 8])[int(len(x[: sr * 8]) / 2 * 0.45):]) ** 2) / (np.mean(np.abs(np.fft.rfft(x[: sr * 8])) ** 2) + 1e-12))
+                      rows.append(dict(voice=voice, who=who, f0=round(med), spread_st=round(iqr, 1), dur=round(len(x) / sr, 1), wps=round(len(words_of(text)) / (len(x) / sr), 2), wer=wer, rms_db=round(20 * np.log10(sp + 1e-9), 1), peak=round(float(np.max(np.abs(x))), 2)))
+              except Exception as ex:
+                  print("FAILED", voice, ex)
+          print("\nVOICE      who  f0Hz spread(st) dur  words/s  WER   rms  peak")
+          for r in rows:
+              print("AUD %-11s %s  %4s  %5s     %5s  %5s  %5s  %5s %4s" % (r["voice"], r["who"], r["f0"], r["spread_st"], r["dur"], r["wps"], r["wer"], r["rms_db"], r["peak"]))
+          PY

@@ -10,3 +10,4 @@ faster-whisper>=1.0
 av>=14,<16
 huggingface-hub>=0.24,<1.0
 kokoro-onnx>=0.4
+scipy>=1.11
