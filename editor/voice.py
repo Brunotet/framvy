@@ -361,6 +361,9 @@ def kokoro_narrator_run(text: str, out_path: Path, voice: str, speed: float, pau
     if not parts:
         raise ValueError("Kokoro produced no audio for the narration")
     x = np.concatenate(parts)
+    pk = float(np.max(np.abs(x))) if len(x) else 0.0
+    if pk > 0.97:                          # Kokoro can overshoot full scale on a loud syllable: scale the line down instead of clipping it
+        x = (x * (0.97 / pk)).astype(np.float32)
     _write_wav(out_path, x)
     try:
         heard = _whisper_times(out_path)
