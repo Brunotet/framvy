@@ -16,8 +16,11 @@ VOICE_CHAIN = ("highpass=f=80,afftdn=nr=9:nf=-48:tn=0,"
 GLUE_CHAIN = "highpass=f=60,alimiter=limit=0.93:level=disabled:attack=3:release=60"
 # the music bed gets a shallow dip where the voice lives (presence + clarity), so the voice sits in front without being louder
 MUSIC_CARVE = "highpass=f=35,equalizer=f=1900:t=q:w=0.7:g=-2.2,equalizer=f=3800:t=q:w=0.9:g=-1.6"
-MASTER_PRE = "highpass=f=30,acompressor=threshold=-18dB:ratio=1.8:attack=20:release=220:makeup=1.5"
-TARGET_I, TARGET_TP, TARGET_LRA = -13.0, -1.5, 9.0   # -13 is what the old (accidentally boosted) master really delivered; now it is exact and clip-free
+MASTER_PRE = "highpass=f=30,acompressor=threshold=-20dB:ratio=2.4:attack=15:release=200:makeup=2"
+# the first versions delivered -13 LUFS; a short, loud-and-clear master (the way Shorts/Reels are mixed) is -10 LUFS. Not louder: past that
+# the limiter starts to crunch the voice, which is worse than quiet.
+TARGET_I, TARGET_TP, TARGET_LRA = -10.0, -1.0, 9.0
+LIMIT = 0.84                                           # linear ceiling of the final limiter (-1.5 dBFS: the AAC encode adds ~0.5 dB of overshoot)
 
 
 def _run(cmd, **kw):
@@ -39,28 +42,64 @@ def clean_voice(src: Path, dst: Path, studio: bool = False) -> Path:
     return src
 
 
+def _measure(path: Path, af: str | None = None):
+    """(integrated LUFS, true peak dBTP) of a file, optionally after an ffmpeg filter chain; None when it cannot be measured."""
+    cmd = ["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-vn"]
+    if af:
+        cmd += ["-af", af + ",ebur128=peak=true"]
+    else:
+        cmd += ["-af", "ebur128=peak=true"]
+    r = _run(cmd + ["-f", "null", "-"])
+    i = re.findall(r"I:\s+(-?[\d.]+) LUFS", r.stderr)
+    tp = re.findall(r"Peak:\s+(-?[\d.]+) dBFS", r.stderr)
+    if not i:
+        return None
+    return float(i[-1]), (float(tp[-1]) if tp else 0.0)
+
+
 def master_video(mp4: Path, out: Path) -> Path:
-    """Two-pass loudness normalisation (-14 LUFS, -1.5 dBTP) with a gentle glue compressor; video copied untouched."""
+    """Loudness master: glue compressor, then an exact make-up gain to TARGET_I LUFS and a true-peak limiter. The gain is measured and
+    re-trimmed (up to 3 renders) because the limiter takes a little loudness off the peaks; video is copied untouched."""
     try:
         if not shutil.which("ffmpeg"):
             return mp4
-        r = _run(["ffmpeg", "-hide_banner", "-i", str(mp4), "-vn", "-af",
-                  f"{MASTER_PRE},loudnorm=I={TARGET_I}:TP={TARGET_TP}:LRA={TARGET_LRA}:print_format=json", "-f", "null", "-"])
-        m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", r.stderr, re.S)
-        if not m:
+        m0 = _measure(mp4, MASTER_PRE)
+        if not m0:
             print("[mastering] no loudness stats; skipping master", flush=True)
             return mp4
-        s = json.loads(m.group(0))
-        ln = (f"loudnorm=I={TARGET_I}:TP={TARGET_TP}:LRA={TARGET_LRA}:measured_I={s['input_i']}:measured_TP={s['input_tp']}"
-              f":measured_LRA={s['input_lra']}:measured_thresh={s['input_thresh']}:offset={s['target_offset']}:linear=true")
-        r2 = _run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(mp4), "-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy",
-                   "-af", f"{MASTER_PRE},{ln},alimiter=limit=0.80:level=disabled:attack=3:release=50", "-ar", "48000", "-c:a", "aac", "-b:a", "256k",
-                   "-movflags", "+faststart", str(out)])
-        if r2.returncode == 0 and out.exists() and out.stat().st_size > 10000:
-            print(f"[mastering] mixed at {s['input_i']} LUFS -> mastered to {TARGET_I} LUFS", flush=True)
+        gain = TARGET_I - m0[0]
+        best = None
+        limit = LIMIT
+        for attempt in range(3):
+            af = f"{MASTER_PRE},volume={gain:.2f}dB,alimiter=limit={limit:.3f}:level=disabled:attack=4:release=70"
+            tmp = out.with_name(f"{out.stem}.try{attempt}{out.suffix}")
+            r = _run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(mp4), "-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy",
+                      "-af", af, "-ar", "48000", "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", str(tmp)])
+            if r.returncode != 0 or not tmp.exists() or tmp.stat().st_size < 10000:
+                print(f"[mastering] master pass {attempt + 1} failed: {r.stderr[-200:]}", flush=True)
+                break
+            got = _measure(tmp)
+            if not got:
+                break
+            ok = got[1] <= TARGET_TP + 0.25
+            if best is None or (ok and not best[2]) or (ok == best[2] and abs(got[0] - TARGET_I) < abs(best[1][0] - TARGET_I)):
+                if best is not None:
+                    best[0].unlink(missing_ok=True)
+                best = (tmp, got, ok)
+            else:
+                tmp.unlink(missing_ok=True)
+            print(f"[mastering] pass {attempt + 1}: gain +{gain:.1f} dB -> {got[0]:.1f} LUFS, true peak {got[1]:.1f} dBTP", flush=True)
+            miss = TARGET_I - got[0]
+            if abs(miss) <= 0.3 and ok:
+                break
+            if not ok:
+                limit *= 10 ** (-(got[1] - TARGET_TP) / 20)      # the encode overshot the ceiling: lower the limiter by the excess
+            gain += miss * (1.15 if miss > 0 else 1.0)      # the limiter eats part of every extra dB: ask a bit more
+        if best:
+            best[0].replace(out)
+            print(f"[mastering] mixed at {m0[0]:.1f} LUFS (after glue) -> mastered to {best[1][0]:.1f} LUFS (target {TARGET_I})", flush=True)
             _report(out)
             return out
-        print(f"[mastering] master skipped: {r2.stderr[-200:]}", flush=True)
     except Exception as ex:  # noqa
         print(f"[mastering] master skipped: {ex}", flush=True)
     return mp4

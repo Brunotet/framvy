@@ -22,24 +22,27 @@ from . import mapdata, maps_hf, marks
 # Linear volumes: 1.0 = unity, 0.5 = -6 dB, 0.25 = -12 dB, 0.1 = -20 dB.
 # ======================================================================================================
 VOICE_VOL = 1.0                  # voice-over (times the job's voiceover.gain)
-MUSIC_OPEN_BELOW_VOICE_DB = -14.5  # music level in the pauses, relative to the voice's mean level (auto-leveled)
-MUSIC_DUCK_DB = 6.0              # extra dip while the voice speaks -> ducked music sits about -19 dB under the voice (a 6 dB swing pumps less than 8.5)
+MUSIC_OPEN_BELOW_VOICE_DB = -10.5  # music level in the pauses, relative to the voice's mean level (auto-leveled); was -14.5: the bed is now clearly there
+MUSIC_DUCK_DB = 5.0              # extra dip while the voice speaks -> the bed sits about -15.5 dB under the voice: present but never competing
 MUSIC_VOL_FALLBACK = 0.17        # data-volume of the bed when levels cannot be measured (no ffmpeg)
-MUSIC_VOL_MIN, MUSIC_VOL_MAX = 0.055, 0.42
+MUSIC_VOL_MIN, MUSIC_VOL_MAX = 0.055, 0.85
 MUSIC_VOL_NO_VOICE = 0.31        # bed volume when the video has no voice-over at all
-DUCK_ATTACK, DUCK_RELEASE = 0.25, 0.70   # seconds: music goes down just BEFORE a phrase, comes back after it
-DUCK_MERGE_GAP = 1.0             # speech separated by less than this keeps the music ducked (no pumping)
+DUCK_ATTACK, DUCK_RELEASE = 0.12, 0.38   # seconds: music goes down just BEFORE a phrase and comes back right after it (follows the voice-over)
+DUCK_MERGE_GAP = 0.45            # speech separated by less than this keeps the music ducked; a longer gap (end of a sentence) lets it breathe up
 MUSIC_FADE_IN, MUSIC_FADE_OUT, MUSIC_LOOP_FADE = 0.6, 1.0, 0.15
 END_RELEASE, END_OPEN = 2.2, 0.45   # after the LAST phrase the bed comes back slowly and only part of the way (no surge before the fade-out)
 SFX_VOL = {                      # per-sound level (all clips are pre-leveled to about -16 dB mean in assets/sfx)
     "whoosh": 0.46, "impact": 0.62, "pop": 0.62, "click": 0.58, "ding": 0.58, "heartbeat": 0.62, "paper": 0.52,
     "coins": 0.52, "cash_register": 0.58, "shutter": 0.62, "crowd": 0.46, "riser": 0.42, "buzzer": 0.46, "cheer": 0.46,
+    # upbeat kit (short clips measure quieter, so they get a little more)
+    "swish": 0.52, "whoosh_fast": 0.52, "swipe_up": 0.56, "pop_bright": 0.66, "bubble": 0.58, "sparkle": 0.54,
+    "thump": 0.66, "snap": 0.84, "level_up": 0.56, "boing": 0.58,
 }
 SFX_VOL_DEFAULT = 0.52
 SFX_UNDER_SPEECH = 0.92          # extra factor for a sound that starts while the voice is speaking
-SFX_BOOST = 1.35                 # all sound effects +2.6 dB: just enough to be clearly audible next to the studio-polished voices (voice-only mix, music off)
+SFX_BOOST = 1.6                  # all sound effects +2.3 dB more (was 1.35, +4.7 dB in total vs the first mix): bright and clearly audible next to the voices
 SFX_CUT_FADE = 0.08              # fade-out (s) for a sound that is cut short by its scene
-MASTER_TRUEPEAK_DB = -1.5        # delivery ceiling (dBTP) of the master bus; lookahead/release below
+MASTER_TRUEPEAK_DB = -1.0        # delivery ceiling (dBTP) of the master bus; lookahead/release below
 MASTER_LOOKAHEAD_MS, MASTER_RELEASE_MS = 3, 80
 # track indexes of the audio clips (the picture uses track 0)
 TRACK_VOICE, TRACK_MUSIC, TRACK_SFX = 10, 11, 20
@@ -443,11 +446,21 @@ def build(timeline: dict, project: Path) -> Path:
         spans = "".join(f'<span class="cw" id="{cid}w{m}">{html.escape(w["w"])}</span>' for m, w in enumerate(c["words"]))
         cap_html.append(f'<div class="cap{" word" if style == "word" else ""}" id="{cid}">{spans}</div>')
         if style == "word":
-            # one word at a time: bouncy pop-in, quick pop-out
-            c0, c1 = float(c["start"]), max(float(c["end"]), float(c["start"]) + 0.18)
+            # one word at a time. The word shows a hair BEFORE it is heard (lead), pops in quickly so it is readable at once,
+            # and is HELD until the next word starts: in running speech the next word simply replaces it (no shrink-out, no blank frame,
+            # so nothing flickers or looks cut off). It only pops out when there is a real pause after it.
+            lead = float(caps.get("lead", 0.0))
+            chs = caps.get("chunks", [])
+            c0 = max(0.0, float(c["start"]) - lead)
+            c_end = max(float(c["end"]), float(c["start"]) + 0.22)
+            n0 = (float(chs[k + 1]["start"]) - lead) if k + 1 < len(chs) else None
             L.append(f'tl.set("#{cid}",{{autoAlpha:1}},{_f(c0)});')
-            L.append(f'tl.fromTo("#{cid}",{{scale:.35,y:40,rotation:-4}},{{scale:1,y:0,rotation:0,duration:.28,ease:"back.out(3.4)",transformOrigin:"50% 60%"}},{_f(c0)});')
-            L.append(f'tl.to("#{cid}",{{scale:.7,y:-14,autoAlpha:0,duration:.1,ease:"power2.in"}},{_f(c1 - .1)});')
+            L.append(f'tl.fromTo("#{cid}",{{scale:.6,y:22,rotation:-2}},{{scale:1,y:0,rotation:0,duration:.16,ease:"back.out(2.2)",transformOrigin:"50% 60%"}},{_f(c0)});')
+            if n0 is not None and n0 - c_end < 0.40:
+                L.append(f'tl.set("#{cid}",{{autoAlpha:0}},{_f(max(c0 + 0.05, n0))});')      # hand over to the next word instantly
+            else:
+                c1 = c_end if n0 is None else min(c_end, n0)
+                L.append(f'tl.to("#{cid}",{{scale:.8,y:-10,autoAlpha:0,duration:.12,ease:"power2.in"}},{_f(c1)});')
             continue
         L.append(f'tl.set("#{cid}",{{autoAlpha:1}},{_f(c["start"])});')
         L.append(f'tl.from("#{cid}",{{scale:.85,duration:.14,ease:"back.out(2)"}},{_f(c["start"])});')

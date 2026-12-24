@@ -1,5 +1,5 @@
 {
- "_note": "All files are CC0 1.0 (public domain) Freesound clips, trimmed/level-matched with ffmpeg. Previously stored in sfx_library/.",
+ "_note": "All files are CC0 1.0 (public domain) Freesound clips, trimmed/level-matched with ffmpeg. Previously stored in sfx_library/. The 10 upbeat clips (swish ... boing) are original, synthesized by scripts/make_sfx_kit.py.",
  "files": {
   "whoosh.mp3": {
    "freesound_id": 683096,
@@ -84,6 +84,56 @@
    "title": "Cheer 2.wav",
    "url": "https://freesound.org/s/333404/",
    "license": "CC0 1.0"
+  },
+  "swish.mp3": {
+   "title": "swish",
+   "source": "original, synthesized by scripts/make_sfx_kit.py (numpy)",
+   "license": "CC0 1.0 (dedicated to the public domain by the repo owner)"
+  },
+  "whoosh_fast.mp3": {
+   "title": "whoosh fast",
+   "source": "original, synthesized by scripts/make_sfx_kit.py (numpy)",
+   "license": "CC0 1.0 (dedicated to the public domain by the repo owner)"
+  },
+  "swipe_up.mp3": {
+   "title": "swipe up",
+   "source": "original, synthesized by scripts/make_sfx_kit.py (numpy)",
+   "license": "CC0 1.0 (dedicated to the public domain by the repo owner)"
+  },
+  "pop_bright.mp3": {
+   "title": "pop bright",
+   "source": "original, synthesized by scripts/make_sfx_kit.py (numpy)",
+   "license": "CC0 1.0 (dedicated to the public domain by the repo owner)"
+  },
+  "bubble.mp3": {
+   "title": "bubble",
+   "source": "original, synthesized by scripts/make_sfx_kit.py (numpy)",
+   "license": "CC0 1.0 (dedicated to the public domain by the repo owner)"
+  },
+  "sparkle.mp3": {
+   "title": "sparkle",
+   "source": "original, synthesized by scripts/make_sfx_kit.py (numpy)",
+   "license": "CC0 1.0 (dedicated to the public domain by the repo owner)"
+  },
+  "thump.mp3": {
+   "title": "thump",
+   "source": "original, synthesized by scripts/make_sfx_kit.py (numpy)",
+   "license": "CC0 1.0 (dedicated to the public domain by the repo owner)"
+  },
+  "snap.mp3": {
+   "title": "snap",
+   "source": "original, synthesized by scripts/make_sfx_kit.py (numpy)",
+   "license": "CC0 1.0 (dedicated to the public domain by the repo owner)"
+  },
+  "level_up.mp3": {
+   "title": "level up",
+   "source": "original, synthesized by scripts/make_sfx_kit.py (numpy)",
+   "license": "CC0 1.0 (dedicated to the public domain by the repo owner)"
+  },
+  "boing.mp3": {
+   "title": "boing",
+   "source": "original, synthesized by scripts/make_sfx_kit.py (numpy)",
+   "license": "CC0 1.0 (dedicated to the public domain by the repo owner)"
   }
  }
 }
