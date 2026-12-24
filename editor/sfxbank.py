@@ -103,6 +103,8 @@ def resolve(query: str | None) -> str | None:
         return None
     if q in VOCAB:
         return q
+    if q.replace(" ", "_") in VOCAB:              # "whoosh_fast", "pop_bright", "level_up" (the regex above splits on the underscore)
+        return q.replace(" ", "_")
     for ph, name in PHRASES.items():
         if ph in q:
             return name

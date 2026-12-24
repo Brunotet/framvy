@@ -234,6 +234,10 @@ def compile_job(job: Job, profile: dict, workdir: Path, ctx: Ctx):
     words = [w.model_dump() for w in job.voiceover.words] if (job.voiceover and job.voiceover.words) else []
     plan, placed = [], []
     whoosh_end = {}                                   # scene index -> when its transition whoosh stops being audible
+    if lively:
+        # not busy: a scene that opens with its own content sound (within 0.5 s of the cut) does not also get the transition whoosh
+        opens = {c["scene"] for c in sfx_cues if c["kind"] == "content" and float(c["at"]) - float(scenes[c["scene"]].start) < 0.5}
+        sfx_cues = [c for c in sfx_cues if not (c["kind"] == "transition" and c["scene"] in opens)]
     for cue in sorted(sfx_cues, key=lambda c: (c["kind"] != "transition", c["at"])):   # whooshes first
         m = None
         hot = int(cue.get("hot") or 0)
@@ -246,7 +250,7 @@ def compile_job(job: Job, profile: dict, workdir: Path, ctx: Ctx):
             if not hot and q0 and (set(re.findall(r"[a-z0-9]+", str(q0).lower())) & UNSAFE_WORDS):
                 print(f"[sfx] skipped '{q0}' (too harsh for this channel)", flush=True)
                 continue
-            exact = sfxbank.resolve(q0) if (q0 and " ".join(re.findall(r"[a-z0-9]+", str(q0).lower())) in sfxbank.VOCAB) else None
+            exact = sfxbank.resolve(q0) if (q0 and " ".join(re.findall(r"[a-z0-9]+", str(q0).lower())).replace(" ", "_") in sfxbank.VOCAB) else None
             want_len = max(0.3, float(cue["until"]) - float(cue["at"])) if cue.get("until") else None
             if exact and not hot:
                 m = sfxbank.info(exact)                                   # the curated, already levelled clips for the plain UI words
@@ -258,10 +262,12 @@ def compile_job(job: Job, profile: dict, workdir: Path, ctx: Ctx):
             name = m["name"] if m else None
         if lively and cue["kind"] == "content":
             # lively channels only use the bright vocabulary (no cinematic library clips): hook hits become a thump / bright pop
-            nm1 = "thump" if hot == 1 else ("pop_bright" if hot == 2 else None)
+            nm1 = "thump" if (hot == 1 or (hot == 2 and cue["scene"] == 0)) else (("snap" if cue["scene"] % 2 else "pop_bright") if hot == 2 else None)
             if nm1 is None:
                 nm1 = cue.get("name") or sfxbank.resolve(cue.get("id")) or sfxbank.resolve(cue.get("query"))
                 nm1 = sfxbank.LIVELY_SWAP.get(nm1, nm1) if nm1 else None
+                if nm1 == "pop_bright" and cue["scene"] % 3 == 2:
+                    nm1 = "bubble"                                           # a little variety between the plain pops
             m = sfxbank.info(nm1) if nm1 else None
             name = nm1 if m else None
         if not m:
