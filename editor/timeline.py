@@ -104,6 +104,8 @@ def compile_job(job: Job, profile: dict, workdir: Path, ctx: Ctx):
     sfx_on = sfx_cfg.get("enabled", True)
     auto = sfx_cfg.get("auto", True)
     sfx_gain = float(sfx_cfg.get("gain", 0.7))
+    lively = bool(sfx_cfg.get("lively", False))   # upbeat storytelling sound design (bright short sounds, a whoosh on every scene change)
+    n_trans, last_content = 0, -9
     sfxlib = None
     if sfx_on and sfx_cfg.get("library", True) and (ROOT / "sfx_library" / "index.json").exists():
         try:
@@ -174,8 +176,10 @@ def compile_job(job: Job, profile: dict, workdir: Path, ctx: Ctx):
                 popups.append({**p.model_dump(), "at": p_at, "color": p.color or profile.get("accent", "#FFD400")})
         # sound design: a soft whoosh on every non-cut scene change + AT MOST ONE content sound per scene
         # (the planner's first usable cue, else a pop for the first pop-up)
-        if sfx_on and auto and i > 0 and trans != "cut":
-            sfx_cues.append({"kind": "transition", "query": sfx_cfg.get("transition_query", "whoosh"),
+        if sfx_on and (auto or lively) and i > 0 and trans != "cut":
+            tq = sfxbank.LIVELY_TRANSITIONS[n_trans % len(sfxbank.LIVELY_TRANSITIONS)] if lively else sfx_cfg.get("transition_query", "whoosh")
+            n_trans += 1
+            sfx_cues.append({"kind": "transition", "query": tq,
                              "at": s.start, "scene": i, "until": s.end, "align": "peak", "gain": sfx_gain})
         if sfx_on:
             picked = None
@@ -194,8 +198,20 @@ def compile_job(job: Job, profile: dict, workdir: Path, ctx: Ctx):
                 nm = ("impact" if i == 0 else None) or sfxbank.guess_from_text(s.text) or sfxbank.FALLBACK_CYCLE[i % len(sfxbank.FALLBACK_CYCLE)]
                 picked = {"kind": "content", "name": nm, "query": nm, "at": s.start + (0.05 if i == 0 else 0.12), "scene": i,
                           "until": s.end, "align": "onset", "gain": sfx_gain}
+            if lively and not picked:
+                # storytelling rhythm: a light bright sound on every second scene the Brain left silent, a payoff sound on the last scene
+                if i == len(scenes) - 1 and i > 0:
+                    nm = "level_up"
+                elif i > 0 and i - last_content >= 2:
+                    nm = sfxbank.LIVELY_FILL[i % len(sfxbank.LIVELY_FILL)]
+                else:
+                    nm = None
+                if nm:
+                    picked = {"kind": "content", "name": nm, "query": nm, "at": s.start + 0.12, "scene": i,
+                              "until": s.end, "align": "onset", "gain": sfx_gain}
             if picked:
                 sfx_cues.append(picked)
+                last_content = i
 
         tl_scenes.append({
             "id": sid, "start": s.start, "end": s.end, "text": s.text,
@@ -240,6 +256,14 @@ def compile_job(job: Job, profile: dict, workdir: Path, ctx: Ctx):
                 nm0 = sfxbank.resolve(cue.get("id")) or sfxbank.resolve(cue.get("query"))
                 m = sfxbank.info(nm0) if nm0 else None
             name = m["name"] if m else None
+        if lively and cue["kind"] == "content":
+            # lively channels only use the bright vocabulary (no cinematic library clips): hook hits become a thump / bright pop
+            nm1 = "thump" if hot == 1 else ("pop_bright" if hot == 2 else None)
+            if nm1 is None:
+                nm1 = cue.get("name") or sfxbank.resolve(cue.get("id")) or sfxbank.resolve(cue.get("query"))
+                nm1 = sfxbank.LIVELY_SWAP.get(nm1, nm1) if nm1 else None
+            m = sfxbank.info(nm1) if nm1 else None
+            name = nm1 if m else None
         if not m:
             continue
         at = float(cue["at"])
@@ -253,7 +277,7 @@ def compile_job(job: Job, profile: dict, workdir: Path, ctx: Ctx):
                             at = w["end"] + 0.03
                 if at - wanted > SFX_MAX_NUDGE:   # continuous speech: the nudge cascades word by word to the next pause
                     at = wanted                   # keep the cue where it was asked for (hf_compose ducks it under speech)
-        align = m["align"] if name in ("whoosh", "riser") else cue.get("align", "onset")
+        align = m["align"] if name in sfxbank.PEAK_ALIGNED else cue.get("align", "onset")
         anchor = {"peak": m["peak"], "end": m["active_end"]}.get(align, m["onset"])
         start = max(0.0, at - anchor)
         limit = float(cue["until"] or total) if cue["kind"] == "content" else total

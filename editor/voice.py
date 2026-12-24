@@ -191,6 +191,47 @@ def retime_words(tts_words: list, heard: list):
     return fixed, note + " -> corrected from the audio"
 
 
+def refine_word_times(words: list, audio, sr: int, window: float = 0.14, min_rise_db: float = 5.0):
+    """Snap every word start to the real onset in the finished voice track: within +-`window` seconds of the measured time, the steepest
+    rise of the 16 ms level (at least `min_rise_db` over 24 ms) is where the word really begins. Words with no clear rise keep their time.
+    Word ends close up to the next start when the gap is short. Returns (words, note)."""
+    import numpy as np
+    n = len(audio)
+    if not words or n < sr:
+        return words, "word times kept (no audio to refine against)"
+    hop, win = max(1, int(sr * 0.004)), int(sr * 0.016)
+    cs = np.concatenate([[0.0], np.cumsum(np.asarray(audio, dtype=np.float64) ** 2)])
+    pos = np.arange(0, n - win, hop)
+    db = 20 * np.log10(np.sqrt((cs[pos + win] - cs[pos]) / win) + 1e-6)
+    ht = hop / sr
+    rk = max(2, int(0.024 / ht))
+    out, shifts, last = [], [], 0.0
+    for w in words:
+        t = float(w["start"])
+        a, b = max(int((t - window) / ht), rk), min(int((t + window) / ht), len(db) - 1)
+        s = t
+        if b > a + 2:
+            seg = db[a - rk:b + 1]
+            rise = seg[rk:] - seg[:-rk]
+            j = int(np.argmax(rise))
+            if rise[j] >= min_rise_db:
+                s = (a + j - rk) * ht + 0.004
+        s = max(s, last + 0.02)
+        shifts.append(s - t)
+        out.append({**w, "start": s})
+        last = s
+    for i, w in enumerate(out):
+        nxt = out[i + 1]["start"] if i + 1 < len(out) else None
+        e = float(w["end"])
+        if nxt is not None and nxt - e < 0.25:
+            e = nxt
+        w["end"] = max(e, w["start"] + 0.05)
+    moved = [x for x in shifts if abs(x) > 0.01]
+    note = (f"word times snapped to the audio: {len(moved)} of {len(words)} moved, median {float(np.median(moved)) * 1000:+.0f} ms, "
+            f"largest {max(abs(x) for x in moved) * 1000:.0f} ms") if moved else "word times already on the audio onsets"
+    return out, note
+
+
 SR = 24000
 KOKORO_BASE = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
 KOKORO_FILES = ("kokoro-v1.0.onnx", "voices-v1.0.bin")
@@ -531,6 +572,13 @@ def narrate_two_voices(script: str, beats: list[dict], vo, out_dir: Path) -> dic
         audio = np.concatenate(parts) if parts else np.zeros(1, dtype=np.float32)
     _write_wav(out, audio, out_sr)
     flat = [{"word": q["word"], "start": q["start"], "end": q["end"]} for q in words]
+    try:
+        if os.environ.get("REFINE_WORD_TIMES", "1") != "0":
+            flat, rnote = refine_word_times(flat, audio, out_sr)
+            print(f"[captions] {rnote}", flush=True)
+            notes.append(rnote)
+    except Exception as ex:  # noqa
+        print(f"[captions] word-time refine skipped: {ex}", flush=True)
     timed = assign_timing(beats, flat, debug=os.environ.get("DEBUG_TIMING") == "1")
     outw = [{"w": q["word"], "start": float(q["start"]), "end": float(q["end"])} for q in flat]
     n_nar = sum(1 for k in kinds if k == "N")
