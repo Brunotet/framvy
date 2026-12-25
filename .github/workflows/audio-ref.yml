@@ -1,0 +1,47 @@
+name: audio-ref
+# Analysis of a reference video's music (tempo, key, groove, brightness per cut) so we can compose our own music in the same spirit.
+# It downloads the video on the runner only to measure it. Nothing of the audio or video is published: only numbers and spectrogram pictures
+# are pushed to the branch "refaudio".
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "video page URL"
+        required: true
+      label:
+        description: "short name for the output folder"
+        default: "ref"
+        required: false
+permissions:
+  contents: write
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: ffmpeg
+        run: command -v ffmpeg || (sudo apt-get update -q && sudo apt-get install -y --no-install-recommends ffmpeg)
+      - name: Tools
+        run: pip install yt-dlp librosa matplotlib numpy scipy soundfile
+      - name: Download for analysis only
+        env:
+          REF_URL: ${{ inputs.url }}
+        run: |
+          mkdir -p work
+          yt-dlp --no-playlist -f "bv*[height<=480]+ba/b[height<=480]/b" --merge-output-format mp4 -o "work/ref.%(ext)s" "$REF_URL" 2>&1 | tail -15
+          ls -la work
+      - name: Analyze
+        run: python scripts/analyze_reference.py work/ref.mp4 out
+      - name: Publish numbers and pictures (no audio, no video)
+        env:
+          LABEL: ${{ inputs.label }}
+        run: |
+          rm -rf pub && mkdir -p "pub/$LABEL" && cp out/analysis.json out/summary.md out/*.png "pub/$LABEL/"
+          cd pub
+          git init -q && git config user.name "github-actions" && git config user.email "actions@users.noreply.github.com"
+          git checkout -q -b refaudio && git add -A && git commit -q -m "reference analysis: $LABEL"
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" refaudio
