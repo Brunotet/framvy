@@ -211,6 +211,10 @@ def compile_job(job: Job, profile: dict, workdir: Path, ctx: Ctx):
             if lively and not picked and i == 0:
                 picked = {"kind": "content", "name": "hit_big", "query": "hit_big", "at": s.start, "scene": 0,
                           "until": s.end, "align": "onset", "gain": sfx_gain}     # the hook always opens with the big hit
+            if lively and not picked and 0 < i <= 3 and i in hook_idx:
+                nm = "thump" if i % 2 else "snap"                                 # every hook line change lands with a punch, never silence
+                picked = {"kind": "content", "name": nm, "query": nm, "at": s.start + 0.02, "scene": i,
+                          "until": s.end, "align": "onset", "gain": sfx_gain}
             if lively and not picked:
                 # storytelling rhythm: a light bright sound on every second scene the Brain left silent, a payoff sound on the last scene
                 if i == len(scenes) - 1 and i > 0:
@@ -270,7 +274,7 @@ def compile_job(job: Job, profile: dict, workdir: Path, ctx: Ctx):
             name = nm0
         else:
             q0 = cue.get("query") or cue.get("id")
-            if not hot and q0 and (set(re.findall(r"[a-z0-9]+", str(q0).lower())) & UNSAFE_WORDS):
+            if not hot and not (lively and cue["scene"] == 0) and q0 and (set(re.findall(r"[a-z0-9]+", str(q0).lower())) & UNSAFE_WORDS):
                 print(f"[sfx] skipped '{q0}' (too harsh for this channel)", flush=True)
                 continue
             exact = sfxbank.resolve(q0) if (q0 and " ".join(re.findall(r"[a-z0-9]+", str(q0).lower())).replace(" ", "_") in sfxbank.VOCAB) else None

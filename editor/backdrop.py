@@ -18,24 +18,29 @@ import re
 _SHADE = "radial-gradient(ellipse at 50% 46%,rgba(0,0,0,0) 58%,rgba(60,40,10,.06) 100%)"
 
 
-def _wallfloor(wall: str, floor: str, line: str, at: int = 68) -> str:
-    return (f"{_SHADE},linear-gradient(180deg,{wall} 0,{wall} {at}%,{line} {at}%,{line} {at + 1.6}%,{floor} {at + 1.6}%,{floor} 100%)")
+def _wf(wall: str, floor: str, line: str, at: int = 68) -> str:
+    """wall above, a thin baseboard line, floor below (hard colour stops)"""
+    return f"linear-gradient(180deg,{wall} 0,{wall} {at}%,{line} {at}%,{line} {at + 1.6}%,{floor} {at + 1.6}%,{floor} 100%)"
+
+
+def _bd(*layers: str) -> str:
+    return ",".join((_SHADE,) + layers)
 
 
 BACKDROPS = {
-    "home":    _wallfloor("#fbefd9", "#edd6ad", "#dcbf8c"),
-    "kitchen": (f"{_SHADE},repeating-linear-gradient(90deg,rgba(120,150,120,.10) 0 2px,transparent 2px 64px),"
-                f"repeating-linear-gradient(0deg,rgba(120,150,120,.10) 0 2px,transparent 2px 64px),"
-                + _wallfloor("#eaf5e8", "#e6dcc6", "#cfc3a5", 72).split(",", 1)[1]),
-    "office":  _wallfloor("#eef0f6", "#ddd2c2", "#c9bba6"),
-    "lab":     (f"{_SHADE},repeating-linear-gradient(90deg,rgba(100,140,180,.09) 0 2px,transparent 2px 72px),"
-                + _wallfloor("#e6f0f8", "#d3dee8", "#bccbd8", 70).split(",", 1)[1]),
-    "street":  _wallfloor("#e2f0fa", "#dfe1e6", "#c6c9d0", 66),
-    "nature":  (f"{_SHADE},radial-gradient(ellipse 70% 22% at 30% 66%,#cfe8bf 0,#cfe8bf 99%,transparent 100%),"
-                + _wallfloor("#e4f3fb", "#d6ebc6", "#c3dfae", 70).split(",", 1)[1]),
-    "history": ("radial-gradient(ellipse at 50% 50%,#f8edd3 0,#f1e2bd 70%,#e6d3a5 100%)"),
-    "school":  _wallfloor("#f6f1de", "#e4d6b8", "#d1bf99", 70),
-    "night":   _wallfloor("#e9e8f6", "#d7d5ea", "#c4c1df", 70),
+    "home":    _bd(_wf("#fbefd9", "#edd6ad", "#dcbf8c")),
+    "kitchen": _bd("repeating-linear-gradient(90deg,rgba(120,150,120,.10) 0 2px,transparent 2px 64px)",
+                   "repeating-linear-gradient(0deg,rgba(120,150,120,.10) 0 2px,transparent 2px 64px)",
+                   _wf("#eaf5e8", "#e6dcc6", "#cfc3a5", 72)),
+    "office":  _bd(_wf("#eef0f6", "#ddd2c2", "#c9bba6")),
+    "lab":     _bd("repeating-linear-gradient(90deg,rgba(100,140,180,.09) 0 2px,transparent 2px 72px)",
+                   _wf("#e6f0f8", "#d3dee8", "#bccbd8", 70)),
+    "street":  _bd(_wf("#e2f0fa", "#dfe1e6", "#c6c9d0", 66)),
+    "nature":  _bd("radial-gradient(ellipse 70% 22% at 30% 66%,#cfe8bf 0,#cfe8bf 99%,transparent 100%)",
+                   _wf("#e4f3fb", "#d6ebc6", "#c3dfae", 70)),
+    "history": "radial-gradient(ellipse at 50% 50%,#f8edd3 0,#f1e2bd 70%,#e6d3a5 100%)",
+    "school":  _bd(_wf("#f6f1de", "#e4d6b8", "#d1bf99", 70)),
+    "night":   _bd(_wf("#e9e8f6", "#d7d5ea", "#c4c1df", 70)),
     "neutral": "radial-gradient(ellipse at 50% 45%,#fff7ee 0,#fbeedd 65%,#f4e2cb 100%)",
 }
 
