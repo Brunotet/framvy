@@ -130,10 +130,11 @@ def main():
         music_changes = [round(float(t), 2) for t in librosa.frames_to_time(bnd, sr=sr, hop_length=512)][1:]
     except Exception:
         music_changes = []
-    points = sorted(set([0.0] + cuts + [dur]))
+    base_pts = cuts if len(cuts) >= 3 else sorted(set(cuts + music_changes))      # a talking-head reel has no cuts: segment on the music changes instead
+    points = sorted(set([0.0] + base_pts + [dur]))
     segs, last = [], 0.0
     for p in points[1:]:
-        if p - last >= 1.2:
+        if p - last >= 1.5:
             segs.append((last, p)); last = p
     if segs and dur - segs[-1][1] > 0.5:
         segs.append((segs[-1][1], dur))
