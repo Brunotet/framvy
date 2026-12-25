@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 from .config import ROOT
-from . import mapdata, maps_hf, marks
+from . import backdrop, mapdata, maps_hf, marks
 
 # ======================================================================================================
 # AUDIO TUNING BLOCK: every volume of the sound track lives here. HyperFrames plays and mixes all audio
@@ -36,7 +36,7 @@ SFX_VOL = {                      # per-sound level (all clips are pre-leveled to
     "coins": 0.52, "cash_register": 0.58, "shutter": 0.62, "crowd": 0.46, "riser": 0.42, "buzzer": 0.46, "cheer": 0.46,
     # upbeat kit (short clips measure quieter, so they get a little more)
     "swish": 0.52, "whoosh_fast": 0.52, "swipe_up": 0.56, "pop_bright": 0.66, "bubble": 0.58, "sparkle": 0.54,
-    "thump": 0.66, "snap": 0.84, "level_up": 0.56, "boing": 0.58,
+    "thump": 0.66, "snap": 0.84, "level_up": 0.56, "boing": 0.58, "hit_big": 0.95,
 }
 SFX_VOL_DEFAULT = 0.52
 SFX_UNDER_SPEECH = 0.92          # extra factor for a sound that starts while the voice is speaking
@@ -318,7 +318,9 @@ def build(timeline: dict, project: Path) -> Path:
                             mkh = marks.build(sid, _mk, _asp, st, dur, _f, ink=marks.ink_grid(vis["src"], _asp))
                     except Exception as ex:   # an overlay problem never breaks the render
                         print(f"[warn] mark overlay skipped for {sid}: {ex}", flush=True)
-                content.append(f'<div class="frame"><div class="fz" id="{sid}-fz"{fzs}><img class="vimg" id="{sid}-img" src="{rel}" style="object-fit:cover">{mkh["html"] if mkh else ""}</div></div>')
+                bdk = vis.get("backdrop")
+                bdh = f'<div class="bd bd-{bdk}"></div>' if bdk else ""
+                content.append(f'<div class="frame"><div class="fz{" hasbd" if bdk else ""}" id="{sid}-fz"{fzs}>{bdh}<img class="vimg" id="{sid}-img" src="{rel}" style="object-fit:cover">{mkh["html"] if mkh else ""}</div></div>')
             else:
                 content.append(f'<div class="vis"><img class="vimg" id="{sid}-img" src="{rel}" style="object-fit:{vis.get("fit", "cover")}"></div>'
                                + ('<div class="shade"></div>' if look.get("shade", True) else ''))
@@ -545,6 +547,7 @@ html,body{{width:{W}px;height:{H}px;overflow:hidden;background:#000;font-family:
 .ov{{position:absolute;inset:0;pointer-events:none}}
 .ov svg{{width:100%;height:100%;display:block;overflow:visible}}
 {maps_hf.css(H, layout)}
+{backdrop.css()}
 .hdr{{position:absolute;left:6%;right:6%;top:{layout.get("header_top", 9)}%;text-align:center;font-weight:900;line-height:1.14;font-size:{round(H * float(header.get("size_pct", 0.034)))}px;color:#111;z-index:44}}
 .cap.word .cw{{background:none;color:#111;-webkit-text-stroke:0;paint-order:normal;padding:0 .14em;text-shadow:none;box-shadow:none;border:none}}
 .vig,.grain,.bar{{position:absolute;pointer-events:none;z-index:50}}

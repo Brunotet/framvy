@@ -99,6 +99,13 @@ def compile_job(job: Job, profile: dict, workdir: Path, ctx: Ctx):
     trans_default = profile.get("transition_default", "whip")
     trans_dur = float(profile.get("transition_duration", 0.28))
 
+    # ---- maps: at most MAX_MAPS per video and never on the hook (the opening argument shows its two characters) ----------------
+    def _x(sc, k):
+        return (getattr(sc, "model_extra", None) or {}).get(k)
+    flagged = {j for j, sc in enumerate(scenes) if _x(sc, "hook") or _x(sc, "speaker") in ("A", "B")}
+    hook_idx = {j for j in flagged if j < 8} or {j for j in range(min(2, len(scenes)))}
+    maps_left = int(feats.get("max_maps", 2))
+
     tl_scenes, sfx_cues = [], []
     sfx_cfg = profile.get("sfx") or {}
     sfx_on = sfx_cfg.get("enabled", True)
@@ -134,7 +141,9 @@ def compile_job(job: Job, profile: dict, workdir: Path, ctx: Ctx):
         _extra = getattr(s, "model_extra", None) or {}
         _cities_in = _mp.get("cities") or _extra.get("cities")          # list of city names from the builder
         _kind = str(_mp.get("place_kind") or _extra.get("place_kind") or "").lower()   # country | city | region
-        if (_mp.get("place") or _cities_in) and feats.get("maps", True):
+        if (_mp.get("place") or _cities_in) and feats.get("maps", True) and (i in hook_idx or maps_left <= 0):
+            ctx.warn(f"scene {sid}: map skipped ({'hook scene' if i in hook_idx else 'video already has the maximum of maps'}); the picture is used")
+        elif (_mp.get("place") or _cities_in) and feats.get("maps", True):
             from . import mapdata
             mi = mapdata.find(str(_mp["place"])) if _mp.get("place") else None
             cities = []
@@ -152,6 +161,7 @@ def compile_job(job: Job, profile: dict, workdir: Path, ctx: Ctx):
                     mp["flag"] = bool(_mp.get("flag", False)) if "flag" in _mp else False   # a city pin replaces the country flag badge unless asked
         if mp:
             vis = mp
+            maps_left -= 1
         motion = v.motion or (mot_default if mot_default != "auto" else MOTIONS[i % len(MOTIONS)])
         if vis["type"] == "image":
             vis["motion"] = motion
@@ -198,6 +208,9 @@ def compile_job(job: Job, profile: dict, workdir: Path, ctx: Ctx):
                 nm = ("impact" if i == 0 else None) or sfxbank.guess_from_text(s.text) or sfxbank.FALLBACK_CYCLE[i % len(sfxbank.FALLBACK_CYCLE)]
                 picked = {"kind": "content", "name": nm, "query": nm, "at": s.start + (0.05 if i == 0 else 0.12), "scene": i,
                           "until": s.end, "align": "onset", "gain": sfx_gain}
+            if lively and not picked and i == 0:
+                picked = {"kind": "content", "name": "hit_big", "query": "hit_big", "at": s.start, "scene": 0,
+                          "until": s.end, "align": "onset", "gain": sfx_gain}     # the hook always opens with the big hit
             if lively and not picked:
                 # storytelling rhythm: a light bright sound on every second scene the Brain left silent, a payoff sound on the last scene
                 if i == len(scenes) - 1 and i > 0:
@@ -219,6 +232,16 @@ def compile_job(job: Job, profile: dict, workdir: Path, ctx: Ctx):
             "transition": {"type": trans, "dur": trans_dur},
             "popups": popups, "character": _character(profile, s, ctx),
         })
+
+    # ---- backdrops: a pale setting behind every picture scene (channel feature `backdrops`) -----------------------------------
+    if feats.get("backdrops", False):
+        from . import backdrop
+        metas = [{"text": sc.text, "prompt": getattr(sc.visual, "prompt", None), "speaker": _x(sc, "speaker"), "bg": _x(sc, "bg")} for sc in scenes]
+        kinds = backdrop.assign(metas, seed=job.job_id)
+        for ts, kd in zip(tl_scenes, kinds):
+            if ts["visual"]["type"] == "image":
+                ts["visual"]["backdrop"] = kd
+        print("[backdrop] " + " ".join(f"{ts['id']}:{kd}" for ts, kd in zip(tl_scenes, kinds)), flush=True)
 
     # ---- captions -----------------------------------------------------
     cap_cfg = {**(profile.get("captions") or {}), **((profile.get("captions_landscape") or {}) if W > H else {}),
@@ -268,13 +291,20 @@ def compile_job(job: Job, profile: dict, workdir: Path, ctx: Ctx):
                 nm1 = sfxbank.LIVELY_SWAP.get(nm1, nm1) if nm1 else None
                 if nm1 == "pop_bright" and cue["scene"] % 3 == 2:
                     nm1 = "bubble"                                           # a little variety between the plain pops
+            # the hook must hit: the very first moment is the big impact; the next hook lines get punchy hits, never a soft pop
+            if cue["scene"] == 0:
+                nm1 = "hit_big"
+            elif cue["scene"] <= 3 and float(scenes[cue["scene"]].start) < 12.0 and nm1 in (None, "pop_bright", "bubble", "snap", "sparkle", "boing"):
+                nm1 = "thump" if cue["scene"] % 2 else "snap"
             m = sfxbank.info(nm1) if nm1 else None
             name = nm1 if m else None
         if not m:
             continue
         at = float(cue["at"])
+        if name == "hit_big":
+            at = float(scenes[cue["scene"]].start)                       # exactly on the first word
         if cue["kind"] == "content":
-            if not hot:
+            if not hot and name != "hit_big":
                 at = max(at, whoosh_end.get(cue["scene"], 0.0))          # never stack on the transition whoosh
                 wanted = at
                 for _ in range(2):                                        # never land inside a spoken word
@@ -292,6 +322,8 @@ def compile_job(job: Job, profile: dict, workdir: Path, ctx: Ctx):
             play = min(play, float(cue["dur"]))
         if hot:                                                       # a hook hit may ring on into the next scene
             play = min(m["dur"], total - start, 1.9 if hot == 1 else 1.3)
+        if name == "hit_big":
+            play = min(m["dur"], total - start)
         if play < min(0.2, m["dur"]):
             ctx.warn(f"sfx '{name}' at {at:.2f}s dropped: not enough room before its scene/video ends")
             continue
