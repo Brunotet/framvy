@@ -45,13 +45,14 @@ VOCAB: dict[str, tuple[str, float, float, float, float, str]] = {
     "snap":          ("snap.mp3",          0.22, 0.00, 0.00, 0.04, "onset"),   # finger snap, a beat
     "level_up":      ("level_up.mp3",      1.10, 0.00, 0.28, 0.83, "onset"),   # payoff / last scene
     "boing":         ("boing.mp3",         0.60, 0.00, 0.00, 0.51, "onset"),   # silly / surprising
+    "hit_big":       ("hit_big.mp3",       1.50, 0.00, 0.01, 1.06, "onset"),   # THE hook hit: crack + sub boom + ring, lands on the first word
 }
 PEAK_ALIGNED = {"whoosh", "riser", "swish", "whoosh_fast", "swipe_up"}        # these land their loudest moment on the cue
 TRANSITION_NAMES = {"whoosh", "swish", "whoosh_fast", "swipe_up"}
 
 # "lively" sound design: the older sounds are swapped for the bright, short ones above (applied by timeline.py when the
 # channel profile says sfx.lively: true). Everything not listed keeps its own sound.
-_KIT_FILES = {f"{n}.mp3" for n in ("swish", "whoosh_fast", "swipe_up", "pop_bright", "bubble", "sparkle", "thump", "snap", "level_up", "boing")}
+_KIT_FILES = {f"{n}.mp3" for n in ("swish", "whoosh_fast", "swipe_up", "pop_bright", "bubble", "sparkle", "thump", "snap", "level_up", "boing", "hit_big")}
 LIVELY_SWAP = {"impact": "thump", "pop": "pop_bright", "click": "snap", "ding": "sparkle", "heartbeat": "thump", "paper": "snap",
                "coins": "sparkle", "cash_register": "sparkle", "crowd": "boing", "riser": "swipe_up", "cheer": "level_up"}
 LIVELY_TRANSITIONS = ["swish", "whoosh_fast", "swipe_up", "swish", "whoosh_fast"]

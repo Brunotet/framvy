@@ -50,6 +50,7 @@ class Music(_Base):
     # ON-DEMAND MUSIC: synth=true makes an original track for THIS video (editor/musicgen.py), following each scene's `mood`.
     synth: bool = False
     seed: Optional[str] = None             # same seed = same track (default: the job id)
+    style: Optional[str] = None            # "loops" (default: short plucked loops that change with every scene, editor/loopmusic.py) | "pads" (the old slow bed)
 
 
 class Popup(_Base):

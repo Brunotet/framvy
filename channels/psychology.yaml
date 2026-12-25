@@ -1,6 +1,6 @@
 # Everyday science & psychology explainers: 9:16 Shorts page = title on top, a 1024x736 doodle picture panel in the middle,
 # one bouncing word at a time below. Images come from the n8n flow (URLs), never generated here.
-features: {images: true, popups: true}
+features: {images: true, popups: true, maps: true, max_maps: 2, backdrops: true}
 text_color: "#111111"
 accent: "#FFD400"
 uppercase: true

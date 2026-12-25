@@ -25,6 +25,7 @@ def _make_music(job: Job, scenes, assets: Path, ctx: Ctx) -> None:
     """music.synth: write an original track for this video that follows each scene's mood. Never fails the render: no track = no music."""
     try:
         from . import musicgen
+        loops = (getattr(job.music, "style", None) or "loops") != "pads"
         total = float(job.duration or 0)
         if total <= 0 and scenes and scenes[-1].start is not None:
             total = float(scenes[-1].start) + 6.0
@@ -37,15 +38,25 @@ def _make_music(job: Job, scenes, assets: Path, ctx: Ctx) -> None:
                 continue
             end = sc.end if sc.end is not None else total
             mood = sc.mood or musicgen.moods_from_text(sc.text, hook=bool((getattr(sc, "model_extra", None) or {}).get("hook")), last=(i == len(scenes) - 1))
+            if loops and i < len(scenes) - 1 and float(sc.start) < 5.0:
+                mood = "hook"                      # the opening seconds are the driving loop: the hook must never feel sleepy
             spans.append((float(sc.start), float(end), mood))
         seed = job.music.seed or job.job_id
-        x, info = musicgen.generate(total, spans, seed=seed)
+        if loops:
+            from . import loopmusic
+            x, info = loopmusic.generate(total, spans, seed=seed)
+        else:
+            x, info = musicgen.generate(total, spans, seed=seed)
         assets.mkdir(parents=True, exist_ok=True)
         path = assets / "music_synth.wav"
         musicgen.write_wav(path, x)
         job.music.path = str(path)
-        print(f"[prep] music: original track for this video, key root {info['root_hz']} Hz, moods "
-              + ", ".join(f"{k}@{a:.0f}-{b:.0f}s" for a, b, k in info["spans"]), flush=True)
+        if loops:
+            print(f"[prep] music: short-loop track for this video, {info['bpm']} bpm, root {info['root_hz']} Hz, loops "
+                  + ", ".join(f"{k}@{a:.0f}-{b:.0f}s" for a, b, k in info["spans"]), flush=True)
+        else:
+            print(f"[prep] music: original track for this video, key root {info['root_hz']} Hz, moods "
+                  + ", ".join(f"{k}@{a:.0f}-{b:.0f}s" for a, b, k in info["spans"]), flush=True)
     except Exception as ex:  # noqa
         ctx.warn(f"synth music skipped: {type(ex).__name__}: {ex}")
         print(f"[prep] synth music failed ({ex}); the video gets no music", flush=True)

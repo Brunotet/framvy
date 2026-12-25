@@ -150,8 +150,25 @@ def boing():
     return x * np.exp(-t / 0.22) * np.minimum(1, t / 0.004)
 
 
+def hit_big():
+    """The hook hit: a cinematic-but-bright impact. A sharp crack, a pitched-down sub boom, a metallic ring and a short noise bloom
+    that fades over ~1.3 s. Meant to land on the very first word of the video so the hook cannot be scrolled past."""
+    d = 1.5
+    t = t_(d)
+    n = len(t)
+    crack = bandnoise(n, 1200, 9000) * np.exp(-t / 0.018) * 0.9
+    f = 36 + 150 * np.exp(-t / 0.09)
+    boom = np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-t / 0.42)
+    boom += 0.45 * np.sin(2 * np.pi * np.cumsum(f * 2) / SR) * np.exp(-t / 0.16)
+    body = bandnoise(n, 90, 700) * np.exp(-t / 0.20) * 0.55                       # the "thud" of the room
+    ring = sum(g * np.sin(2 * np.pi * 330 * m * t) for m, g in ((1.0, 0.30), (2.76, 0.22), (5.4, 0.12), (8.9, 0.06))) * np.exp(-t / 0.55)
+    bloom = bandnoise(n, 2500, 12000) * np.exp(-t / 0.30) * np.minimum(1, t / 0.03) * 0.16
+    x = np.tanh(1.9 * (boom + body * 0.7)) + crack * 0.6 + ring * 0.55 + bloom
+    return x
+
+
 KIT = {"swish": swish, "whoosh_fast": whoosh_fast, "swipe_up": swipe_up, "pop_bright": pop_bright, "bubble": bubble,
-       "sparkle": sparkle, "thump": thump, "snap": snap, "level_up": level_up, "boing": boing}
+       "sparkle": sparkle, "thump": thump, "snap": snap, "level_up": level_up, "boing": boing, "hit_big": hit_big}
 
 
 def finish(x: np.ndarray) -> np.ndarray:
