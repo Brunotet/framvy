@@ -340,6 +340,10 @@ def compile_job(job: Job, profile: dict, workdir: Path, ctx: Ctx):
             if lv:
                 src_path = lv
         vol = cue.get("vol") or ({1: 0.60, 2: 0.50}.get(hot))
+        if name == "hit_big":
+            vol = 1.0                                              # the hook hit is never turned down by a planner's "calm" setting
+        elif lively and cue["scene"] in hook_idx and 0 < cue["scene"] <= 3 and cue["kind"] == "content":
+            vol = max(float(vol or 0), 0.85)                       # the other hook lines punch too
         print(f"[sfx] {at:6.2f}s {cue['kind']:10s} {str(name)[:30]:30s} {m.get('id') or ''} vol={vol} play={play:.2f}", flush=True)
         placed.append({"name": name, "src": Path(src_path).resolve().as_uri(), "start": round(start, 3), "dur": round(play, 3),
                        "cut": cut, "scene": cue["scene"], "kind": cue["kind"], "vol": vol, "hot": hot})

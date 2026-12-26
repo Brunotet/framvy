@@ -32,6 +32,7 @@ from .musicgen import MINOR, MAJOR, SR, lp, write_wav   # same scales, sample ra
 TARGET_DB = -24.0         # rms of the finished bed; the renderer levels it against the voice anyway
 TAIL = 0.30               # seconds a loop rings on into the next scene
 MIN_LOOP = 1.6            # a loop shorter than this joins the loop before it
+MAX_RUN = 6.5             # a loop type never runs longer than this over several scenes; the next scene cut changes the loop
 
 MOOD_TYPE = {
     "hook": "drive", "drive": "drive", "curious": "arp", "upbeat": "finale", "tense": "stab", "reveal": "shimmer", "wonder": "shimmer",
@@ -374,8 +375,12 @@ def plan(total: float, spans, bpm: float):
     """[(t0, t1, mood)] -> [(t0, t1, loop_type, variant, rise)]. Same-type neighbours are one loop; tiny loops join the previous one."""
     spans = _norm_spans(spans, total)
     segs = []
+    ALT = {"soft": "arp", "arp": "soft", "stab": "arp", "shimmer": "arp", "drive": "arp", "finale": "arp"}
     for i, (a, b, k) in enumerate(spans):
         kind = MOOD_TYPE.get(k, "arp")
+        # no texture runs longer than about 6 s: a long stretch of one mood changes loop at the next scene cut (never a sleepy bed)
+        if segs and segs[-1][2] == kind and (b - segs[-1][0]) > MAX_RUN and k != "upbeat" and kind != "finale":
+            kind = ALT.get(kind, "arp")
         if segs and segs[-1][2] == kind:
             segs[-1][1] = b
         else:
