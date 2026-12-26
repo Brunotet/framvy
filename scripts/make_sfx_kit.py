@@ -151,19 +151,22 @@ def boing():
 
 
 def hit_big():
-    """The hook hit: a cinematic-but-bright impact. A sharp crack, a pitched-down sub boom, a metallic ring and a short noise bloom
-    that fades over ~1.3 s. Meant to land on the very first word of the video so the hook cannot be scrolled past."""
-    d = 1.5
+    """The hook hit v2. v1 was mostly sub boom (a phone speaker cannot play below ~120 Hz) and sat as quietly as the voice, so it was never heard.
+    This one is a SLAM: a sharp broadband crack, a mid-range body (150 Hz - 2.5 kHz) and a pitched thud that a small speaker reproduces, a short
+    metallic ring and a little sub underneath, all pushed into a saturator so the whole 1.3 s is dense and loud (mean about -9 dB)."""
+    d = 1.3
     t = t_(d)
     n = len(t)
-    crack = bandnoise(n, 1200, 9000) * np.exp(-t / 0.018) * 0.9
-    f = 36 + 150 * np.exp(-t / 0.09)
-    boom = np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-t / 0.42)
-    boom += 0.45 * np.sin(2 * np.pi * np.cumsum(f * 2) / SR) * np.exp(-t / 0.16)
-    body = bandnoise(n, 90, 700) * np.exp(-t / 0.20) * 0.55                       # the "thud" of the room
-    ring = sum(g * np.sin(2 * np.pi * 330 * m * t) for m, g in ((1.0, 0.30), (2.76, 0.22), (5.4, 0.12), (8.9, 0.06))) * np.exp(-t / 0.55)
-    bloom = bandnoise(n, 2500, 12000) * np.exp(-t / 0.30) * np.minimum(1, t / 0.03) * 0.16
-    x = np.tanh(1.9 * (boom + body * 0.7)) + crack * 0.6 + ring * 0.55 + bloom
+    crack = bandnoise(n, 800, 11000) * np.exp(-t / 0.020)
+    slam = bandnoise(n, 150, 2500) * np.exp(-t / 0.13) * np.minimum(1, t / 0.002)
+    f = 95 + 170 * np.exp(-t / 0.045)
+    thud = np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-t / 0.22)
+    thud += 0.5 * np.sin(2 * np.pi * np.cumsum(f * 2) / SR) * np.exp(-t / 0.10)
+    sub = np.sin(2 * np.pi * np.cumsum(40 + 80 * np.exp(-t / 0.08)) / SR) * np.exp(-t / 0.45) * 0.5
+    ring = sum(g * np.sin(2 * np.pi * 410 * m * t) for m, g in ((1.0, 0.28), (2.76, 0.20), (5.4, 0.10), (8.9, 0.05))) * np.exp(-t / 0.45)
+    bloom = bandnoise(n, 1800, 10000) * np.exp(-t / 0.35) * np.minimum(1, t / 0.02) * 0.22
+    x = crack * 0.9 + slam * 1.0 + thud * 1.1 + sub * 0.55 + ring * 0.5 + bloom
+    x = np.tanh(2.6 * x)                                  # density: transients rounded, tail lifted
     return x
 
 
@@ -171,7 +174,10 @@ KIT = {"swish": swish, "whoosh_fast": whoosh_fast, "swipe_up": swipe_up, "pop_br
        "sparkle": sparkle, "thump": thump, "snap": snap, "level_up": level_up, "boing": boing, "hit_big": hit_big}
 
 
-def finish(x: np.ndarray) -> np.ndarray:
+HOT = {"hit_big": (-9.5, -2.0)}           # name -> (mean dB, peak dBFS): hot clips that must cut through the voice (others: -16 / -3)
+
+
+def finish(x: np.ndarray, name: str = "") -> np.ndarray:
     x = x - x.mean()
     n = len(x)
     x[:int(0.002 * SR)] *= np.linspace(0, 1, int(0.002 * SR))
@@ -182,8 +188,9 @@ def finish(x: np.ndarray) -> np.ndarray:
     rms = np.sqrt(np.mean(x[act] ** 2)) if act.any() else 1.0
     # mean level of the whole clip near -16 dB like the old clips, but never above -3 dBFS peak
     mean_db = 20 * np.log10(np.sqrt(np.mean(x ** 2)) + 1e-9)
-    g = 10 ** ((-16.0 - mean_db) / 20)
-    g = min(g, 10 ** (-3.0 / 20) / peak)
+    tm, tp = HOT.get(name, (-16.0, -3.0))
+    g = 10 ** ((tm - mean_db) / 20)
+    g = min(g, 10 ** (tp / 20) / peak)
     return x * g
 
 
@@ -198,9 +205,14 @@ def stats(x):
 
 
 def main():
+    import sys
+    only = set(sys.argv[1:])                               # e.g. `make_sfx_kit.py hit_big` rewrites only that clip
     OUT.mkdir(parents=True, exist_ok=True)
     for name, fn in KIT.items():
-        x = finish(np.asarray(fn(), dtype=np.float64))
+        if only and name not in only:
+            fn()                                           # keeps the random stream identical, so the other clips would come out the same
+            continue
+        x = finish(np.asarray(fn(), dtype=np.float64), name)
         wav = Path(tempfile.mkdtemp()) / f"{name}.wav"
         with wave.open(str(wav), "wb") as w:
             w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR)

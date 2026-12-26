@@ -362,9 +362,12 @@ def _kokoro_lang(voice: str) -> str:
     return "en-gb" if str(voice).startswith("b") else "en-us"
 
 
-# pauses after a sentence, by its closing mark (seconds). Shorts pace: shorter than the cinematic story channel, longer than Kokoro's own gap.
-NARRATOR_PAUSE = {".": 0.30, "?": 0.34, "!": 0.28, "\u2026": 0.40, ";": 0.22, ":": 0.22}
-NARRATOR_PAUSE_DEFAULT = 0.26
+# pauses after a sentence, by its closing mark (seconds). Cinematic pace: a full stop really ends the thought, a question hangs.
+NARRATOR_PAUSE = {".": 0.40, "?": 0.46, "!": 0.34, "\u2026": 0.55, ";": 0.28, ":": 0.28}
+NARRATOR_PAUSE_DEFAULT = 0.32
+# a sentence that turns the story ("But ...", "Then ...", "Today ...") gets a longer breath before it; so does the very last one
+_TURN = re.compile(r"^(but|then|until|yet|and yet|today|now|instead|so|because|here|and then|suddenly|that is|that was)\b", re.I)
+TURN_EXTRA, LAST_EXTRA = 0.16, 0.24
 _SENT_SPLIT = re.compile(r"(?<=[.!?\u2026])[\"\u201d')\]]*\s+")
 
 
@@ -396,7 +399,12 @@ def kokoro_narrator_run(text: str, out_path: Path, voice: str, speed: float, pau
         parts.append(x)
         t += len(x) / SR
         if i < len(sents) - 1:
-            gap = NARRATOR_PAUSE.get(sent.rstrip("\"\u201d')]")[-1:], NARRATOR_PAUSE_DEFAULT) * max(0.0, pause_scale)
+            gap = NARRATOR_PAUSE.get(sent.rstrip("\"\u201d')]")[-1:], NARRATOR_PAUSE_DEFAULT)
+            if _TURN.match(sents[i + 1].strip()):
+                gap += TURN_EXTRA
+            if i + 1 == len(sents) - 1 and len(sents) >= 4:
+                gap += LAST_EXTRA
+            gap *= max(0.0, pause_scale)
             parts.append(np.zeros(int(SR * gap), dtype=np.float32))
             t += gap
     if not parts:
@@ -445,7 +453,8 @@ def _clean_segments(segments: list) -> list:
         t = " ".join(str(s.get("text", "")).split())
         if not t:
             continue
-        sp = "A" if str(s.get("speaker", "main")).strip().upper() in ("A", "KOKORO", "CHARACTER_A") else "main"
+        _sp = str(s.get("speaker", "main")).strip().upper()
+        sp = "A" if _sp in ("A", "KOKORO", "CHARACTER_A") else ("B" if _sp in ("B", "CHARACTER_B") else "main")
         if out and out[-1]["speaker"] == sp:
             out[-1]["text"] += " " + t
         else:
@@ -488,6 +497,19 @@ def _studio_join(parts, kinds, out_dir: Path, vo):
     return fin
 
 
+def _turn_gap(prev: str, cur: str, default: float) -> float:
+    """Silence between two runs, like a scene in a film: the argument is a quick back-and-forth, the step from the argument into the story
+    and from the story back to the characters get a real beat of silence."""
+    pair = (prev, cur)
+    if pair in (("A", "B"), ("B", "A")):
+        return float(os.environ.get("GAP_TURN", "0.20"))
+    if prev == "B" and cur == "main":
+        return float(os.environ.get("GAP_INTO_STORY", "0.60"))
+    if prev == "main" and cur == "A":
+        return float(os.environ.get("GAP_OUT_OF_STORY", "0.50"))
+    return default
+
+
 def narrate_two_voices(script: str, beats: list[dict], vo, out_dir: Path) -> dict:
     """Main voice (Chatterbox/Modal) + a second voice (Kokoro). Each run of lines is voiced on its own, the audio is
     joined with a short gap, and every word time is shifted to its place in the joined track. The scenes' text still
@@ -518,7 +540,10 @@ def narrate_two_voices(script: str, beats: list[dict], vo, out_dir: Path) -> dic
         used_narrator = False
         if sg["speaker"] != "A" and kokoro_main:
             try:
-                r = kokoro_narrator_run(sg["text"], out_dir / f"seg{i}_n.wav", nvoice, vo.narrator_speed, vo.narrator_pause_scale)
+                _dlg = sg["speaker"] == "B"      # a line of the argument: quicker and tighter than the story narration
+                r = kokoro_narrator_run(sg["text"], out_dir / f"seg{i}_n.wav", nvoice,
+                                        float(vo.narrator_speed) * (1.06 if _dlg else 1.0),
+                                        float(vo.narrator_pause_scale) * (0.55 if _dlg else 1.0))
                 x, w = r["audio"], r["words"]
                 used_narrator = True
             except Exception as ex:  # noqa
@@ -535,9 +560,11 @@ def narrate_two_voices(script: str, beats: list[dict], vo, out_dir: Path) -> dic
         if main_rms is None and not used_kokoro:
             main_rms = _rms(x)
         if parts:
-            parts.append(gap)
+            g_s = _turn_gap(segs[i - 1]["speaker"], sg["speaker"], max(0, int(vo.gap_ms)) / 1000.0)
+            gap_i = np.zeros(int(SR * g_s), dtype=np.float32)
+            parts.append(gap_i)
             kinds.append("gap")
-            t += len(gap) / SR
+            t += len(gap_i) / SR
         for q in w:
             words.append({"word": q["word"], "start": t + float(q["start"]), "end": t + float(q["end"])})
         if used_kokoro:
@@ -570,7 +597,6 @@ def narrate_two_voices(script: str, beats: list[dict], vo, out_dir: Path) -> dic
             audio, out_sr = None, SR
     if audio is None:
         audio = np.concatenate(parts) if parts else np.zeros(1, dtype=np.float32)
-    _write_wav(out, audio, out_sr)
     flat = [{"word": q["word"], "start": q["start"], "end": q["end"]} for q in words]
     try:
         if os.environ.get("REFINE_WORD_TIMES", "1") != "0":
@@ -579,6 +605,12 @@ def narrate_two_voices(script: str, beats: list[dict], vo, out_dir: Path) -> dic
             notes.append(rnote)
     except Exception as ex:  # noqa
         print(f"[captions] word-time refine skipped: {ex}", flush=True)
+    # COLD OPEN: a beat of silence before the first word, so the hook's impact hit plays ALONE and is heard (it used to sit under the voice)
+    lead = float(getattr(vo, "lead_in", 0.0) or 0.0)
+    if lead > 0:
+        audio = np.concatenate([np.zeros(int(out_sr * lead), dtype=np.float32), np.asarray(audio, dtype=np.float32)])
+        flat = [{"word": q["word"], "start": float(q["start"]) + lead, "end": float(q["end"]) + lead} for q in flat]
+    _write_wav(out, audio, out_sr)
     timed = assign_timing(beats, flat, debug=os.environ.get("DEBUG_TIMING") == "1")
     outw = [{"w": q["word"], "start": float(q["start"]), "end": float(q["end"])} for q in flat]
     n_nar = sum(1 for k in kinds if k == "N")

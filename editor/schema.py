@@ -34,7 +34,8 @@ class Voiceover(_Base):
     kokoro_voice: Optional[str] = None      # e.g. "am_michael", "af_heart" (default: env KOKORO_VOICE or am_michael)
     kokoro_speed: float = 1.0
     kokoro_gain: float = 1.0                # extra volume for the Kokoro voice (character A) on top of the match to the main voice, e.g. 1.4 = about +3 dB
-    gap_ms: int = 140                       # silence between two speakers
+    gap_ms: int = 140                       # silence between two speakers (dialogue turns, into/out of the story use their own gaps in voice.py)
+    lead_in: float = 0.30                   # silence before the first word: the hook's impact hit plays alone, then the voice comes in
     # WHO SPEAKS THE MAIN LINES: "chatterbox" (Modal, the old behaviour) or "kokoro" (free, runs on the runner's CPU, same engine as voice A).
     # With "kokoro" the whole video is voiced by Kokoro; if Kokoro fails for a line it falls back to Chatterbox so a render is never lost.
     narrator_engine: str = "chatterbox"

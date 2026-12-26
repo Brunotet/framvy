@@ -25,7 +25,8 @@ def _make_music(job: Job, scenes, assets: Path, ctx: Ctx) -> None:
     """music.synth: write an original track for this video that follows each scene's mood. Never fails the render: no track = no music."""
     try:
         from . import musicgen
-        loops = (getattr(job.music, "style", None) or "loops") != "pads"
+        style = str(getattr(job.music, "style", None) or "cine").lower()   # cine (default: cinematic score) | loops (plucked loops) | pads (old slow bed)
+        loops = style != "pads"
         total = float(job.duration or 0)
         if total <= 0 and scenes and scenes[-1].start is not None:
             total = float(scenes[-1].start) + 6.0
@@ -42,7 +43,10 @@ def _make_music(job: Job, scenes, assets: Path, ctx: Ctx) -> None:
                 mood = "hook"                      # the opening seconds are the driving loop: the hook must never feel sleepy
             spans.append((float(sc.start), float(end), mood))
         seed = job.music.seed or job.job_id
-        if loops:
+        if loops and style != "loops":
+            from . import cinemusic
+            x, info = cinemusic.generate(total, spans, seed=seed)
+        elif loops:
             from . import loopmusic
             x, info = loopmusic.generate(total, spans, seed=seed)
         else:
@@ -52,7 +56,7 @@ def _make_music(job: Job, scenes, assets: Path, ctx: Ctx) -> None:
         musicgen.write_wav(path, x)
         job.music.path = str(path)
         if loops:
-            print(f"[prep] music: short-loop track for this video, {info['bpm']} bpm, root {info['root_hz']} Hz, loops "
+            print(f"[prep] music ({style}): track for this video, {info['bpm']} bpm, root {info['root_hz']} Hz, loops "
                   + ", ".join(f"{k}@{a:.0f}-{b:.0f}s" for a, b, k in info["spans"]), flush=True)
         else:
             print(f"[prep] music: original track for this video, key root {info['root_hz']} Hz, moods "
