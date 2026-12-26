@@ -79,13 +79,14 @@ def _best(text: str, avoid=()):
 
 def assign(metas: list[dict], seed: str = "") -> list[str]:
     """metas: [{text, prompt, speaker ('A'|'B'|None), bg (planner's choice or None)}] in scene order -> one backdrop name per scene."""
-    whole = " ".join(f"{m.get('prompt') or ''} {m.get('text') or ''}" for m in metas)
-    dlg_text = " ".join(f"{m.get('prompt') or ''} {m.get('text') or ''}" for m in metas if m.get("speaker") in ("A", "B"))
-    # the arguing characters' room: what the belief is about (the topic words of the whole video), never a history/night set
-    sc = _score(dlg_text + " " + whole)
-    for k in ("history", "night"):
+    # the arguing characters' room: only what THEY say counts (their lines name the thing the belief is about); a real place
+    # needs two hits, otherwise they argue at home. Never a history / night set.
+    dlg_text = " ".join(str(m.get("text") or "") for m in metas if m.get("speaker") in ("A", "B"))
+    sc = _score(dlg_text)
+    for k in ("history", "night", "street", "nature"):
         sc.pop(k, None)
-    dialog = max(sc.items(), key=lambda kv: kv[1])[0] if sc else "home"
+    top = max(sc.items(), key=lambda kv: kv[1]) if sc else None
+    dialog = top[0] if top and top[1] >= 2 else "home"
     if not any(m.get("speaker") in ("A", "B") for m in metas):
         dialog = None
     # a planner's explicit choice for any dialogue scene is the dialogue room for all of them
