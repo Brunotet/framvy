@@ -1,0 +1,70 @@
+name: voice-audition
+# Renders the SAME short two-character script with several Kokoro voice pairs (A = believer, B/narrator = the main voice), through the real
+# narration code (dialogue speed, turn gaps, cinematic story pauses, cold-open lead-in), and publishes mp3s to the branch `voiceaudition`.
+on:
+  workflow_dispatch:
+    inputs:
+      pairs:
+        description: "comma list of A:NARRATOR voice pairs"
+        default: "am_michael:af_heart,am_michael:bf_emma,af_bella:bm_fable,am_fenrir:bf_isabella"
+        required: false
+permissions:
+  contents: write
+jobs:
+  audition:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: ffmpeg
+        run: command -v ffmpeg || (sudo apt-get update -q && sudo apt-get install -y --no-install-recommends ffmpeg)
+      - run: pip install -r requirements.txt
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/kokoro
+          key: kokoro-onnx-v1.0
+      - name: Render each pair
+        env:
+          PAIRS: ${{ inputs.pairs }}
+        run: |
+          python - <<'PY'
+          import os, sys, pathlib, shutil, subprocess
+          sys.path.insert(0, ".")
+          from editor.schema import Voiceover
+          from editor.voice import narrate
+          segs = [
+            {"speaker": "A", "text": "I drink diet soda to lose weight."},
+            {"speaker": "B", "text": "Diet soda was invented for diabetics in nineteen fifty two."},
+            {"speaker": "A", "text": "My doctor said it helps with calories."},
+            {"speaker": "B", "text": "Then why did they sell it to healthy women?"},
+            {"speaker": "main", "text": "In nineteen fifty two, a small New York company made a sugar free soda for hospital patients. But then the owners noticed something. Healthy women were buying it too. So the ads changed overnight, and a medicine became a diet."},
+            {"speaker": "A", "text": "So it was never about weight?"},
+            {"speaker": "B", "text": "It was about sales."},
+          ]
+          script = " ".join(s["text"] for s in segs)
+          beats = [{"text": s["text"]} for s in segs]
+          out_root = pathlib.Path("va"); out_root.mkdir(exist_ok=True)
+          for pair in os.environ["PAIRS"].split(","):
+              a, n = pair.strip().split(":")
+              d = out_root / f"{a}__{n}"; d.mkdir(parents=True, exist_ok=True)
+              vo = Voiceover(script=script, segments=segs, narrator_engine="kokoro", kokoro_voice=a, narrator_voice=n,
+                             kokoro_speed=1.03, narrator_speed=0.97)
+              r = narrate(script, beats, vo, d)
+              mp3 = out_root / f"A-{a}__Narrator-{n}.mp3"
+              subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(r["audio_path"]), "-ac", "1", "-b:a", "128k", str(mp3)], check=True)
+              print(pair, [(round(b["start"], 2), round(b["end"], 2)) for b in r["beats"]])
+          PY
+          ls -la va/*.mp3
+      - name: Publish to branch voiceaudition
+        if: ${{ always() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          d=$(mktemp -d); cp va/*.mp3 "$d"/ 2>/dev/null || true
+          cd "$d"; git init -q; git checkout -q -b voiceaudition
+          git config user.name "preview"; git config user.email "preview@users.noreply.github.com"
+          git add . && git commit -qm "voice audition" && git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" voiceaudition || true
