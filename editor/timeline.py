@@ -274,7 +274,7 @@ def compile_job(job: Job, profile: dict, workdir: Path, ctx: Ctx):
             name = nm0
         else:
             q0 = cue.get("query") or cue.get("id")
-            if not hot and not (lively and cue["scene"] == 0) and q0 and (set(re.findall(r"[a-z0-9]+", str(q0).lower())) & UNSAFE_WORDS):
+            if not hot and not (lively and cue["scene"] == 0) and q0 and (set(re.findall(r"[a-z0-9]+", str(q0).lower())) & (UNSAFE_WORDS - set(sfx_cfg.get("allow") or []))):
                 print(f"[sfx] skipped '{q0}' (too harsh for this channel)", flush=True)
                 continue
             exact = sfxbank.resolve(q0) if (q0 and " ".join(re.findall(r"[a-z0-9]+", str(q0).lower())).replace(" ", "_") in sfxbank.VOCAB) else None
@@ -292,7 +292,8 @@ def compile_job(job: Job, profile: dict, workdir: Path, ctx: Ctx):
             nm1 = "thump" if (hot == 1 or (hot == 2 and cue["scene"] == 0)) else (("snap" if cue["scene"] % 2 else "pop_bright") if hot == 2 else None)
             if nm1 is None:
                 nm1 = cue.get("name") or sfxbank.resolve(cue.get("id")) or sfxbank.resolve(cue.get("query"))
-                nm1 = sfxbank.LIVELY_SWAP.get(nm1, nm1) if nm1 else None
+                keep = {"impact", "heartbeat", "riser"} if sfx_cfg.get("cinematic") else set()    # the cinematic channel plays the real tension sounds
+                nm1 = (nm1 if nm1 in keep else sfxbank.LIVELY_SWAP.get(nm1, nm1)) if nm1 else None
                 if nm1 == "pop_bright" and cue["scene"] % 3 == 2:
                     nm1 = "bubble"                                           # a little variety between the plain pops
             # the hook must hit: the very first moment is the big impact; the next hook lines get punchy hits, never a soft pop

@@ -31,7 +31,7 @@ class Voiceover(_Base):
     # TWO VOICES: [{"speaker": "A"|"main", "text": "..."}]. "main" lines go to Chatterbox (Modal), "A" lines to Kokoro
     # (free, open source, runs on the runner's CPU). The texts joined with a space must equal `script`.
     segments: Optional[list] = None
-    kokoro_voice: Optional[str] = None      # e.g. "am_michael", "af_heart" (default: env KOKORO_VOICE or am_michael)
+    kokoro_voice: Optional[str] = None      # e.g. "am_michael", "af_heart" (default: env KOKORO_VOICE or am_puck)
     kokoro_speed: float = 1.0
     kokoro_gain: float = 1.0                # extra volume for the Kokoro voice (character A) on top of the match to the main voice, e.g. 1.4 = about +3 dB
     gap_ms: int = 140                       # silence between two speakers (dialogue turns, into/out of the story use their own gaps in voice.py)
@@ -39,7 +39,7 @@ class Voiceover(_Base):
     # WHO SPEAKS THE MAIN LINES: "chatterbox" (Modal, the old behaviour) or "kokoro" (free, runs on the runner's CPU, same engine as voice A).
     # With "kokoro" the whole video is voiced by Kokoro; if Kokoro fails for a line it falls back to Chatterbox so a render is never lost.
     narrator_engine: str = "chatterbox"
-    narrator_voice: Optional[str] = None    # Kokoro voice of the main narrator (default env NARRATOR_VOICE or bm_fable: a deep, warm British baritone)
+    narrator_voice: Optional[str] = None    # Kokoro voice of the main narrator (default env NARRATOR_VOICE or bm_daniel: British male)
     narrator_speed: float = 0.93            # Kokoro speaking speed of the main narrator
     narrator_pause_scale: float = 1.0       # 1.0 = the default pauses between sentences (about 0.3 s after a full stop)
 
