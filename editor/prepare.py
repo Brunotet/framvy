@@ -25,7 +25,7 @@ def _make_music(job: Job, scenes, assets: Path, ctx: Ctx) -> None:
     """music.synth: write an original track for this video that follows each scene's mood. Never fails the render: no track = no music."""
     try:
         from . import musicgen
-        style = str(getattr(job.music, "style", None) or "cine").lower()   # cine (default: cinematic score) | loops (plucked loops) | pads (old slow bed)
+        style = str(getattr(job.music, "style", None) or "calm").lower()   # calm (default: one pad + bass + music-box ensemble) | cine (drums and risers) | loops (plucked loops) | pads (old slow bed)
         loops = style != "pads"
         total = float(job.duration or 0)
         if total <= 0 and scenes and scenes[-1].start is not None:
@@ -43,7 +43,10 @@ def _make_music(job: Job, scenes, assets: Path, ctx: Ctx) -> None:
                 mood = "hook"                      # the opening seconds are the driving loop: the hook must never feel sleepy
             spans.append((float(sc.start), float(end), mood))
         seed = job.music.seed or job.job_id
-        if loops and style != "loops":
+        if style == "calm":
+            from . import calmscore
+            x, info = calmscore.generate(total, spans, seed=seed)
+        elif loops and style != "loops":
             from . import cinemusic
             x, info = cinemusic.generate(total, spans, seed=seed)
         elif loops:
