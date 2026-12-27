@@ -204,9 +204,9 @@ class SfxLibrary:
         return self.from_library(q, want_len=want_len) or self.from_freesound(q)
 
 
-def level_clip(src: Path, out: Path, play: float, target_db: float = -17.5) -> Optional[Path]:
+def level_clip(src: Path, out: Path, play: float, target_db: float = -13.5) -> Optional[Path]:
     """The volume manager: measure the part of the clip that will really play and bring it to the same perceived level
-    (about -17.5 dB, like the fixed clips in assets/sfx), longer sounds a little lower. Peaks stay under -1 dBFS (limiter)."""
+    (about -13.5 dB, like the fixed clips in assets/sfx: raised 4 dB because the effects could not be heard under the voice and music), longer sounds a little lower. Peaks stay under -1 dBFS (limiter)."""
     try:
         m = loudness(src, 0.0, max(0.1, play))
         if not m:

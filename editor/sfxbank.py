@@ -45,7 +45,7 @@ VOCAB: dict[str, tuple[str, float, float, float, float, str]] = {
     "snap":          ("snap.mp3",          0.22, 0.00, 0.00, 0.04, "onset"),   # finger snap, a beat
     "level_up":      ("level_up.mp3",      1.10, 0.00, 0.28, 0.83, "onset"),   # payoff / last scene
     "boing":         ("boing.mp3",         0.60, 0.00, 0.00, 0.51, "onset"),   # silly / surprising
-    "hit_big":       ("hit_big.mp3",       1.50, 0.00, 0.01, 1.06, "onset"),   # THE hook hit: crack + sub boom + ring, lands on the first word
+    "hit_big":       ("hit_big.mp3",       1.30, 0.00, 0.02, 1.27, "onset"),   # THE hook hit: crack + sub boom + ring, lands on the first word
 }
 PEAK_ALIGNED = {"whoosh", "riser", "swish", "whoosh_fast", "swipe_up"}        # these land their loudest moment on the cue
 TRANSITION_NAMES = {"whoosh", "swish", "whoosh_fast", "swipe_up"}

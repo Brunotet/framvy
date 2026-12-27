@@ -22,7 +22,7 @@ from . import backdrop, mapdata, maps_hf, marks
 # Linear volumes: 1.0 = unity, 0.5 = -6 dB, 0.25 = -12 dB, 0.1 = -20 dB.
 # ======================================================================================================
 VOICE_VOL = 1.0                  # voice-over (times the job's voiceover.gain)
-MUSIC_OPEN_BELOW_VOICE_DB = -10.5  # music level in the pauses, relative to the voice's mean level (auto-leveled); was -14.5: the bed is now clearly there
+MUSIC_OPEN_BELOW_VOICE_DB = -12.0  # music level in the pauses, relative to the voice's mean level (auto-leveled); was -14.5: the bed is now clearly there
 MUSIC_DUCK_DB = 5.0              # extra dip while the voice speaks -> the bed sits about -15.5 dB under the voice: present but never competing
 MUSIC_VOL_FALLBACK = 0.17        # data-volume of the bed when levels cannot be measured (no ffmpeg)
 MUSIC_VOL_MIN, MUSIC_VOL_MAX = 0.055, 0.85
@@ -32,7 +32,7 @@ DUCK_MERGE_GAP = 0.45            # speech separated by less than this keeps the 
 MUSIC_FADE_IN, MUSIC_FADE_OUT, MUSIC_LOOP_FADE = 0.6, 1.0, 0.15
 END_RELEASE, END_OPEN = 2.2, 0.45   # after the LAST phrase the bed comes back slowly and only part of the way (no surge before the fade-out)
 SFX_VOL = {                      # per-sound level (all clips are pre-leveled to about -16 dB mean in assets/sfx)
-    "whoosh": 0.46, "impact": 0.62, "pop": 0.62, "click": 0.58, "ding": 0.58, "heartbeat": 0.62, "paper": 0.52,
+    "whoosh": 0.58, "impact": 0.78, "pop": 0.62, "click": 0.58, "ding": 0.58, "heartbeat": 0.62, "paper": 0.52,
     "coins": 0.52, "cash_register": 0.58, "shutter": 0.62, "crowd": 0.46, "riser": 0.42, "buzzer": 0.46, "cheer": 0.46,
     # upbeat kit (short clips measure quieter, so they get a little more)
     "swish": 0.52, "whoosh_fast": 0.52, "swipe_up": 0.56, "pop_bright": 0.66, "bubble": 0.58, "sparkle": 0.54,
@@ -82,7 +82,32 @@ def _f(x: float) -> str:
     return f"{x:.3f}"
 
 
-def _motion_js(sel: str, motion: str, st: float, dur: float, H: int, L: list):
+def _motion_js(sel: str, motion: str, st: float, dur: float, H: int, L: list, gentle: bool = False):
+    """Camera move on a picture. `gentle` (framed pictures) keeps the WHOLE drawing visible: the move starts at scale 1 (nothing cropped)
+    and never goes past about 1.09, so the picture is shown as it was drawn instead of a tight crop."""
+    d = _f(dur)
+    if gentle:
+        if motion == "zoom_in":
+            L.append(f'tl.fromTo("{sel}",{{scale:1.0}},{{scale:1.07,duration:{d},ease:"none"}},{_f(st)});')
+        elif motion == "zoom_out":
+            L.append(f'tl.fromTo("{sel}",{{scale:1.07}},{{scale:1.0,duration:{d},ease:"none"}},{_f(st)});')
+        elif motion in ("pan_left", "pan_right"):
+            a, b = (2.5, -2.5) if motion == "pan_left" else (-2.5, 2.5)
+            L.append(f'tl.fromTo("{sel}",{{scale:1.06,xPercent:{a}}},{{xPercent:{b},duration:{d},ease:"sine.inOut"}},{_f(st)});')
+        elif motion == "float":
+            n = max(0, int(dur / 1.6) - 1)
+            L.append(f'tl.fromTo("{sel}",{{scale:1.04,yPercent:-1.2}},{{yPercent:1.2,duration:1.6,ease:"sine.inOut",yoyo:true,repeat:{n}}},{_f(st)});')
+        elif motion == "push":
+            L.append(f'tl.fromTo("{sel}",{{scale:1.0}},{{scale:1.06,duration:0.55,ease:"expo.out"}},{_f(st)});')
+            L.append(f'tl.to("{sel}",{{scale:1.09,duration:{_f(max(0.1, dur - 0.55))},ease:"none"}},{_f(st + 0.55)});')
+        elif motion == "shake":
+            L.append(f'tl.fromTo("{sel}",{{scale:1.06}},{{scale:1.09,duration:{d},ease:"none"}},{_f(st)});')
+            for k in range(23):
+                amp = 12 * math.exp(-k * 0.18) + 2
+                dx, dy = math.sin(k * 2.1) * amp, math.cos(k * 1.7 + 0.8) * amp * 0.8
+                L.append(f'tl.to("{sel}",{{x:{dx:.1f},y:{dy:.1f},duration:0.04,ease:"none"}},{_f(st + k * 0.04)});')
+            L.append(f'tl.to("{sel}",{{x:0,y:0,duration:0.12,ease:"power2.out"}},{_f(st + 23 * 0.04)});')
+        return
     d = _f(dur)
     if motion == "zoom_in":
         L.append(f'tl.fromTo("{sel}",{{scale:1.04}},{{scale:1.22,duration:{d},ease:"none"}},{_f(st)});')
@@ -196,7 +221,10 @@ def _audio_markup(timeline: dict, assets: Path, seen: dict) -> tuple[str, str]:
                       f"{open_db - MUSIC_DUCK_DB:.1f} dB while the voice speaks")
         except Exception:
             pass
-        pts = _music_curve(speech, total, bool(voice))
+        # the bed also dips under the loud sound effects (hook hit, punches, impacts), so they are heard instead of being buried in the music
+        hits = [(float(sx["start"]), float(sx["start"]) + 0.55) for sx in (au.get("sfx") or [])
+                if sx.get("kind") != "transition" and (float(sx.get("vol") or 0) >= 0.8 or sx.get("name") in ("hit_big", "thump", "snap", "impact"))]
+        pts = _music_curve(sorted(list(speech) + hits), total, bool(voice))
         src = _copy_asset(music["src"], assets, seen)
         md = float(music.get("dur") or 0) or total
         n = max(1, math.ceil(total / md - 1e-6))                  # a short track is repeated back to back
@@ -304,8 +332,8 @@ def build(timeline: dict, project: Path) -> Path:
             mkh = None
             if framed:
                 fz = vis.get("focus")
-                fzs = f' style="transform-origin:{fz["x"]:.0f}% {fz["y"]:.0f}%"' if fz else ""
                 mkh = None
+                _focus_box = None
                 if vis.get("mark"):
                     try:
                         fa = str(layout.get("frame_aspect", "16/9")).split("/")
@@ -315,22 +343,32 @@ def build(timeline: dict, project: Path) -> Path:
                         mkh = None
                         if _vb:
                             _mk["box"] = _vb
+                            _focus_box = _vb
                             mkh = marks.build(sid, _mk, _asp, st, dur, _f, ink=marks.ink_grid(vis["src"], _asp))
                     except Exception as ex:   # an overlay problem never breaks the render
                         print(f"[warn] mark overlay skipped for {sid}: {ex}", flush=True)
+                # the camera push-in goes to the circled / pointed object (centre of the mark's box) at the moment the mark appears
+                if mkh and _focus_box:
+                    _mat = vis["mark"].get("at")
+                    fz = {"at": float(_mat) if _mat is not None else (fz["at"] if fz else st + 0.35),
+                          "x": min(85.0, max(15.0, (_focus_box[0] + _focus_box[2]) * 50.0)),
+                          "y": min(85.0, max(15.0, (_focus_box[1] + _focus_box[3]) * 50.0)),
+                          "amount": 0.12}
+                    vis["focus"] = fz
+                fzs = f' style="transform-origin:{fz["x"]:.0f}% {fz["y"]:.0f}%"' if fz else ""
                 bdk = vis.get("backdrop")
                 bdh = f'<div class="bd bd-{bdk}"></div>' if bdk else ""
                 content.append(f'<div class="frame"><div class="fz{" hasbd" if bdk else ""}" id="{sid}-fz"{fzs}>{bdh}<img class="vimg" id="{sid}-img" src="{rel}" style="object-fit:cover">{mkh["html"] if mkh else ""}</div></div>')
             else:
                 content.append(f'<div class="vis"><img class="vimg" id="{sid}-img" src="{rel}" style="object-fit:{vis.get("fit", "cover")}"></div>'
                                + ('<div class="shade"></div>' if look.get("shade", True) else ''))
-            _motion_js(f"#{sid}-img" + (f",#{sid}-ov" if (framed and mkh) else ""), vis.get("motion") or "zoom_in", st, dur, H, L)
+            _motion_js(f"#{sid}-img" + (f",#{sid}-ov" if (framed and mkh) else ""), vis.get("motion") or "zoom_in", st, dur, H, L, gentle=bool(framed))
             if framed and mkh:
                 L.extend(mkh["js"])
             fz = vis.get("focus")
             if fz and framed:
                 t0 = max(st, fz["at"] - 0.12)
-                L.append(f'tl.fromTo("#{sid}-fz",{{scale:1}},{{scale:{1 + fz["amount"]:.3f},duration:{_f(min(0.9, max(0.4, st + dur - t0 - 0.05)))},ease:"power2.out"}},{_f(t0)});')
+                L.append(f'tl.fromTo("#{sid}-fz",{{scale:1}},{{scale:{1 + min(0.12, fz["amount"]):.3f},duration:{_f(min(0.9, max(0.4, st + dur - t0 - 0.05)))},ease:"power2.out"}},{_f(t0)});')
         elif vis["type"] == "map" and map_defs:
             cs = mapdata.world()["countries"]
             mh = maps_hf.render(sid=sid, vis=vis, idx=vis.get("idx"), cs=cs, W=W, H=H, layout=layout, framed=framed, st=st, dur=dur,

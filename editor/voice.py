@@ -362,9 +362,12 @@ def _kokoro_lang(voice: str) -> str:
     return "en-gb" if str(voice).startswith("b") else "en-us"
 
 
-# pauses after a sentence, by its closing mark (seconds). Shorts pace: shorter than the cinematic story channel, longer than Kokoro's own gap.
-NARRATOR_PAUSE = {".": 0.30, "?": 0.34, "!": 0.28, "\u2026": 0.40, ";": 0.22, ":": 0.22}
-NARRATOR_PAUSE_DEFAULT = 0.26
+# pauses after a sentence, by its closing mark (seconds). Cinematic pace: a full stop really ends the thought, a question hangs.
+NARRATOR_PAUSE = {".": 0.40, "?": 0.46, "!": 0.34, "\u2026": 0.55, ";": 0.28, ":": 0.28}
+NARRATOR_PAUSE_DEFAULT = 0.32
+# a sentence that turns the story ("But ...", "Then ...", "Today ...") gets a longer breath before it; so does the very last one
+_TURN = re.compile(r"^(but|then|until|yet|and yet|today|now|instead|so|because|here|and then|suddenly|that is|that was)\b", re.I)
+TURN_EXTRA, LAST_EXTRA = 0.16, 0.24
 _SENT_SPLIT = re.compile(r"(?<=[.!?\u2026])[\"\u201d')\]]*\s+")
 
 
@@ -373,7 +376,45 @@ def _sentences(text: str) -> list:
     return out or [text.strip()]
 
 
-def kokoro_narrator_run(text: str, out_path: Path, voice: str, speed: float, pause_scale: float = 1.0) -> dict:
+def _prep_tts_text(sent: str) -> str:
+    """Punctuation Kokoro reads naturally: dashes become a comma breath (it would skip or mumble them), curly quotes go straight,
+    stage marks and doubled marks are removed. The words themselves are never changed (word times depend on them)."""
+    t = re.sub(r"\s*[\u2014\u2013]\s*|\s+-\s+", ", ", sent).replace("...", "\u2026")
+    t = t.replace("\u201c", '"').replace("\u201d", '"').replace("\u2019", "'").replace("\u2018", "'")
+    t = re.sub(r"[*_#]+", "", t)
+    t = re.sub(r"([!?.])\1{1,}", r"\1", t)
+    t = re.sub(r"\s+([,.!?\u2026])", r"\1", t)
+    t = re.sub(r"\s*,\s*,", ",", t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def _sentence_speed(sent: str, base: float, idx: int, n: int, dialogue: bool) -> float:
+    """Delivery of one sentence. A flat speed sounds like reading; real speech changes pace with what the sentence does:
+    a one or two word verdict ("Wrong.") lands slowly, an exclamation is pushed a little, a trailing "..." drags, a question keeps
+    its pace so the voice can rise, a sentence that turns the story takes a breath, and the final line of the story is weighty."""
+    sp = base
+    body = sent.strip().rstrip("\"\u201d')]")
+    end = body[-1:]
+    nwords = len(body.split())
+    if nwords <= 2:
+        sp *= 0.90                                   # short verdict: slow, heavy
+    elif nwords <= 4 and end == ".":
+        sp *= 0.94
+    if end == "!":
+        sp *= 1.05 if dialogue else 1.02
+    elif end == "\u2026" or body.endswith("..."):
+        sp *= 0.92
+    elif end == "?":
+        sp *= 0.99
+    if not dialogue:
+        if _TURN.match(body):
+            sp *= 0.97
+        if n >= 4 and idx == n - 1:
+            sp *= 0.94
+    return max(0.78, min(1.25, sp))
+
+
+def kokoro_narrator_run(text: str, out_path: Path, voice: str, speed: float, pause_scale: float = 1.0, dialogue: bool = False) -> dict:
     """The main narrator in Kokoro: one sentence at a time (each keeps its own natural intonation), joined with pauses that follow the
     punctuation, never a fixed gap. Word times are exact per sentence (its real start in the joined audio), then checked against the audio
     itself like every other voice. Returns {"audio": float32 24 kHz, "words": [{word,start,end}]}."""
@@ -383,7 +424,7 @@ def kokoro_narrator_run(text: str, out_path: Path, voice: str, speed: float, pau
     parts, words, t = [], [], 0.0
     sents = _sentences(text)
     for i, sent in enumerate(sents):
-        samples, sr = eng.create(sent, voice=voice, speed=speed, lang=lang)
+        samples, sr = eng.create(_prep_tts_text(sent), voice=voice, speed=_sentence_speed(sent, speed, i, len(sents), dialogue), lang=lang)
         x = np.asarray(samples, dtype=np.float32)
         if sr != SR:
             idx = np.linspace(0, len(x) - 1, int(len(x) * SR / sr))
@@ -396,7 +437,12 @@ def kokoro_narrator_run(text: str, out_path: Path, voice: str, speed: float, pau
         parts.append(x)
         t += len(x) / SR
         if i < len(sents) - 1:
-            gap = NARRATOR_PAUSE.get(sent.rstrip("\"\u201d')]")[-1:], NARRATOR_PAUSE_DEFAULT) * max(0.0, pause_scale)
+            gap = NARRATOR_PAUSE.get(sent.rstrip("\"\u201d')]")[-1:], NARRATOR_PAUSE_DEFAULT)
+            if _TURN.match(sents[i + 1].strip()):
+                gap += TURN_EXTRA
+            if i + 1 == len(sents) - 1 and len(sents) >= 4:
+                gap += LAST_EXTRA
+            gap *= max(0.0, pause_scale)
             parts.append(np.zeros(int(SR * gap), dtype=np.float32))
             t += gap
     if not parts:
@@ -445,7 +491,8 @@ def _clean_segments(segments: list) -> list:
         t = " ".join(str(s.get("text", "")).split())
         if not t:
             continue
-        sp = "A" if str(s.get("speaker", "main")).strip().upper() in ("A", "KOKORO", "CHARACTER_A") else "main"
+        _sp = str(s.get("speaker", "main")).strip().upper()
+        sp = "A" if _sp in ("A", "KOKORO", "CHARACTER_A") else ("B" if _sp in ("B", "CHARACTER_B") else "main")
         if out and out[-1]["speaker"] == sp:
             out[-1]["text"] += " " + t
         else:
@@ -488,6 +535,19 @@ def _studio_join(parts, kinds, out_dir: Path, vo):
     return fin
 
 
+def _turn_gap(prev: str, cur: str, default: float) -> float:
+    """Silence between two runs, like a scene in a film: the argument is a quick back-and-forth, the step from the argument into the story
+    and from the story back to the characters get a real beat of silence."""
+    pair = (prev, cur)
+    if pair in (("A", "B"), ("B", "A")):
+        return float(os.environ.get("GAP_TURN", "0.20"))
+    if prev == "B" and cur == "main":
+        return float(os.environ.get("GAP_INTO_STORY", "0.60"))
+    if prev == "main" and cur == "A":
+        return float(os.environ.get("GAP_OUT_OF_STORY", "0.50"))
+    return default
+
+
 def narrate_two_voices(script: str, beats: list[dict], vo, out_dir: Path) -> dict:
     """Main voice (Chatterbox/Modal) + a second voice (Kokoro). Each run of lines is voiced on its own, the audio is
     joined with a short gap, and every word time is shifted to its place in the joined track. The scenes' text still
@@ -496,9 +556,9 @@ def narrate_two_voices(script: str, beats: list[dict], vo, out_dir: Path) -> dic
     segs = _clean_segments(vo.segments)
     if not segs:
         raise ValueError("voiceover.segments is empty")
-    kvoice = vo.kokoro_voice or os.environ.get("KOKORO_VOICE") or "am_michael"
+    kvoice = vo.kokoro_voice or os.environ.get("KOKORO_VOICE") or "am_puck"
     kokoro_main = str(getattr(vo, "narrator_engine", "chatterbox")).lower() == "kokoro"
-    nvoice = vo.narrator_voice or os.environ.get("NARRATOR_VOICE") or "bm_fable"
+    nvoice = vo.narrator_voice or os.environ.get("NARRATOR_VOICE") or "bm_daniel"
     gap = np.zeros(int(SR * max(0, int(vo.gap_ms)) / 1000), dtype=np.float32)
     notes, parts, words, t = [], [], [], 0.0
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -509,7 +569,11 @@ def narrate_two_voices(script: str, beats: list[dict], vo, out_dir: Path) -> dic
         used_kokoro = False
         if sg["speaker"] == "A":
             try:
-                r = kokoro_line(sg["text"], out_dir / f"seg{i}_a.wav", kvoice, vo.kokoro_speed)
+                try:
+                    r = kokoro_narrator_run(sg["text"], out_dir / f"seg{i}_a.wav", kvoice, float(vo.kokoro_speed), 0.6, dialogue=True)
+                except Exception as ex2:  # noqa
+                    print(f"[kokoro] sentence delivery failed ({ex2}); whole line at once", flush=True)
+                    r = kokoro_line(sg["text"], out_dir / f"seg{i}_a.wav", kvoice, vo.kokoro_speed)
                 x, w = r["audio"], r["words"]
                 used_kokoro = True
             except Exception as ex:  # noqa
@@ -518,7 +582,10 @@ def narrate_two_voices(script: str, beats: list[dict], vo, out_dir: Path) -> dic
         used_narrator = False
         if sg["speaker"] != "A" and kokoro_main:
             try:
-                r = kokoro_narrator_run(sg["text"], out_dir / f"seg{i}_n.wav", nvoice, vo.narrator_speed, vo.narrator_pause_scale)
+                _dlg = sg["speaker"] == "B"      # a line of the argument: quicker and tighter than the story narration
+                r = kokoro_narrator_run(sg["text"], out_dir / f"seg{i}_n.wav", nvoice,
+                                        float(vo.narrator_speed) * (1.06 if _dlg else 1.0),
+                                        float(vo.narrator_pause_scale) * (0.6 if _dlg else 1.0), dialogue=_dlg)
                 x, w = r["audio"], r["words"]
                 used_narrator = True
             except Exception as ex:  # noqa
@@ -535,9 +602,11 @@ def narrate_two_voices(script: str, beats: list[dict], vo, out_dir: Path) -> dic
         if main_rms is None and not used_kokoro:
             main_rms = _rms(x)
         if parts:
-            parts.append(gap)
+            g_s = _turn_gap(segs[i - 1]["speaker"], sg["speaker"], max(0, int(vo.gap_ms)) / 1000.0)
+            gap_i = np.zeros(int(SR * g_s), dtype=np.float32)
+            parts.append(gap_i)
             kinds.append("gap")
-            t += len(gap) / SR
+            t += len(gap_i) / SR
         for q in w:
             words.append({"word": q["word"], "start": t + float(q["start"]), "end": t + float(q["end"])})
         if used_kokoro:
@@ -570,7 +639,6 @@ def narrate_two_voices(script: str, beats: list[dict], vo, out_dir: Path) -> dic
             audio, out_sr = None, SR
     if audio is None:
         audio = np.concatenate(parts) if parts else np.zeros(1, dtype=np.float32)
-    _write_wav(out, audio, out_sr)
     flat = [{"word": q["word"], "start": q["start"], "end": q["end"]} for q in words]
     try:
         if os.environ.get("REFINE_WORD_TIMES", "1") != "0":
@@ -579,6 +647,12 @@ def narrate_two_voices(script: str, beats: list[dict], vo, out_dir: Path) -> dic
             notes.append(rnote)
     except Exception as ex:  # noqa
         print(f"[captions] word-time refine skipped: {ex}", flush=True)
+    # COLD OPEN: a beat of silence before the first word, so the hook's impact hit plays ALONE and is heard (it used to sit under the voice)
+    lead = float(getattr(vo, "lead_in", 0.0) or 0.0)
+    if lead > 0:
+        audio = np.concatenate([np.zeros(int(out_sr * lead), dtype=np.float32), np.asarray(audio, dtype=np.float32)])
+        flat = [{"word": q["word"], "start": float(q["start"]) + lead, "end": float(q["end"]) + lead} for q in flat]
+    _write_wav(out, audio, out_sr)
     timed = assign_timing(beats, flat, debug=os.environ.get("DEBUG_TIMING") == "1")
     outw = [{"w": q["word"], "start": float(q["start"]), "end": float(q["end"])} for q in flat]
     n_nar = sum(1 for k in kinds if k == "N")
