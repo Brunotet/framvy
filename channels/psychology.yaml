@@ -5,7 +5,7 @@ text_color: "#111111"
 accent: "#FFD400"
 uppercase: true
 palette:
-  - ["#ffffff", "#ffffff"]
+  - ["#f2eadb", "#f2eadb"]
 motion_default: auto
 transition_default: fade
 transition_duration: 0.4
