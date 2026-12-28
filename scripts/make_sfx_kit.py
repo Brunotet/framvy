@@ -112,13 +112,15 @@ def sparkle():
 
 
 def thump():
+    """Short punchy drum hit (v2: soft low-passed attack instead of a bright click, a little 2nd harmonic for phones)."""
     d = 0.5
     t = t_(d)
-    f = 48 + 110 * np.exp(-t / 0.035)
-    body = np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-t / 0.13)
-    click = bandnoise(len(t), 800, 5000) * np.exp(-t / 0.006) * 0.55
-    sub = np.sin(2 * np.pi * 62 * t) * np.exp(-t / 0.2) * 0.35
-    return np.tanh(1.6 * (body + sub)) + click
+    f = 50 + 120 * np.exp(-t / 0.04)
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    body = np.sin(ph) * np.exp(-t / 0.14) + 0.35 * np.sin(2 * ph + 0.3) * np.exp(-t / 0.07)
+    click = _lp(bandnoise(len(t), 250, 3500), 2200, 1) * np.exp(-t / 0.006) * 0.4
+    sub = np.sin(2 * np.pi * 58 * t) * np.exp(-t / 0.2) * 0.3
+    return np.tanh(1.25 * (body + sub)) + click
 
 
 def snap():
@@ -150,31 +152,66 @@ def boing():
     return x * np.exp(-t / 0.22) * np.minimum(1, t / 0.004)
 
 
-def hit_big():
-    """The hook hit v2. v1 was mostly sub boom (a phone speaker cannot play below ~120 Hz) and sat as quietly as the voice, so it was never heard.
-    This one is a SLAM: a sharp broadband crack, a mid-range body (150 Hz - 2.5 kHz) and a pitched thud that a small speaker reproduces, a short
-    metallic ring and a little sub underneath, all pushed into a saturator so the whole 1.3 s is dense and loud (mean about -9 dB)."""
-    d = 1.3
+def _lp(x, fc, order=2):
+    """simple zero-phase-ish low-pass through the frequency domain (soft slope), enough for sound design here"""
+    X = np.fft.rfft(x)
+    f = np.fft.rfftfreq(len(x), 1 / SR)
+    X *= 1.0 / (1.0 + (f / fc) ** (2 * order))
+    return np.fft.irfft(X, len(x))
+
+
+def _hall(x, rt60=1.5, damp=1800.0, wet=0.28, seed=11):
+    """small hall: exponentially decaying noise, dark (low-passed), convolved with the dry hit (gives the boom a natural tail)"""
+    r = np.random.default_rng(seed)
+    n = int(SR * rt60)
+    t = np.arange(n) / SR
+    ir = r.standard_normal(n) * np.exp(-6.9 * t / rt60)
+    ir = _lp(ir, damp, 1)
+    ir[:int(0.012 * SR)] *= np.linspace(0, 1, int(0.012 * SR))          # no instant wash on top of the attack
+    ir /= (np.abs(ir).sum() + 1e-9) / 18.0
+    from numpy.fft import rfft, irfft
+    L = len(x) + len(ir)
+    w = irfft(rfft(x, L) * rfft(ir, L), L)[:len(x)]
+    return x + wet * w
+
+
+def boom(d=1.6, f_start=95.0, f_sweep=150.0, body_tau=0.32, tail_tau=0.9, tail_gain=0.30, slap_gain=1.2, wet=0.34, drive=2.0, sub_f=44.0, h2=1.1, h3=0.9, h4=0.5):
+    """A cinematic drum-and-boom hit (natural, no metallic ring, no bright crack, no heavy clipping). Layers:
+    - a big drum body that drops in pitch (245 -> 95 Hz) with strong 2nd and 3rd harmonics, so the hit lives at 100-500 Hz where a phone speaker plays;
+    - a skin slap (dark noise 150-2500 Hz) that gives the hit its punch;
+    - a slow sub boom underneath for headphones and big speakers;
+    - a dark hall tail that makes it feel like a trailer hit instead of a synthesizer blip."""
     t = t_(d)
     n = len(t)
-    crack = bandnoise(n, 800, 11000) * np.exp(-t / 0.020)
-    slam = bandnoise(n, 150, 2500) * np.exp(-t / 0.13) * np.minimum(1, t / 0.002)
-    f = 95 + 170 * np.exp(-t / 0.045)
-    thud = np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-t / 0.22)
-    thud += 0.5 * np.sin(2 * np.pi * np.cumsum(f * 2) / SR) * np.exp(-t / 0.10)
-    sub = np.sin(2 * np.pi * np.cumsum(40 + 80 * np.exp(-t / 0.08)) / SR) * np.exp(-t / 0.45) * 0.5
-    ring = sum(g * np.sin(2 * np.pi * 410 * m * t) for m, g in ((1.0, 0.28), (2.76, 0.20), (5.4, 0.10), (8.9, 0.05))) * np.exp(-t / 0.45)
-    bloom = bandnoise(n, 1800, 10000) * np.exp(-t / 0.35) * np.minimum(1, t / 0.02) * 0.22
-    x = crack * 0.9 + slam * 1.0 + thud * 1.1 + sub * 0.55 + ring * 0.5 + bloom
-    x = np.tanh(2.6 * x)                                  # density: transients rounded, tail lifted
-    return x
+    f = f_start + f_sweep * np.exp(-t / 0.055)
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    body = np.sin(ph) * np.exp(-t / body_tau) * np.minimum(1, t / 0.003)
+    body += h2 * np.sin(2 * ph + 0.4) * np.exp(-t / (body_tau * 0.60))
+    body += h3 * np.sin(3 * ph + 0.9) * np.exp(-t / (body_tau * 0.38))
+    body += h4 * np.sin(4 * ph + 1.3) * np.exp(-t / (body_tau * 0.22))
+    sub = np.sin(2 * np.pi * np.cumsum(sub_f + 14 * np.exp(-t / 0.25)) / SR) * np.exp(-t / tail_tau) * tail_gain
+    slap = _lp(bandnoise(n, 150, 2800), 2400, 2) * np.exp(-t / 0.055) * slap_gain * np.minimum(1, t / 0.002)
+    click = _lp(bandnoise(n, 400, 5000), 3200, 1) * np.exp(-t / 0.006) * 0.30
+    x = body + sub + slap + click
+    x = np.tanh(drive * x) / np.tanh(drive)
+    return _hall(x, rt60=1.7, damp=2400.0, wet=wet)
+
+
+def hit_big():
+    """The hook hit v3: a deep cinematic boom (v2 was a saturated noise slam and sounded like a machine)."""
+    return boom(d=1.6)
+
+
+def impact():
+    """Story impact (a shocking fact): the same boom, smaller and shorter."""
+    return boom(d=1.3, f_start=100.0, f_sweep=110.0, body_tau=0.22, tail_tau=0.5, tail_gain=0.32, slap_gain=0.9, wet=0.26, drive=1.6, sub_f=46.0, h2=1.0, h3=0.7, h4=0.3)
 
 
 KIT = {"swish": swish, "whoosh_fast": whoosh_fast, "swipe_up": swipe_up, "pop_bright": pop_bright, "bubble": bubble,
-       "sparkle": sparkle, "thump": thump, "snap": snap, "level_up": level_up, "boing": boing, "hit_big": hit_big}
+       "sparkle": sparkle, "thump": thump, "snap": snap, "level_up": level_up, "boing": boing, "hit_big": hit_big, "impact": impact}
 
 
-HOT = {"hit_big": (-9.5, -2.0)}           # name -> (mean dB, peak dBFS): hot clips that must cut through the voice (others: -16 / -3)
+HOT = {"hit_big": (-11.0, -1.5), "impact": (-13.0, -2.0)}           # name -> (mean dB, peak dBFS): hot clips that must cut through the voice (others: -16 / -3)
 
 
 def finish(x: np.ndarray, name: str = "") -> np.ndarray:

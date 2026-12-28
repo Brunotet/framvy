@@ -21,7 +21,7 @@ SFX_DIR = ROOT / "assets" / "sfx"
 #        "end" = the sound finishes on the cue (riser builds UP to the reveal).
 VOCAB: dict[str, tuple[str, float, float, float, float, str]] = {
     "whoosh":        ("whoosh.mp3",        1.30, 0.24, 0.95, 1.24, "peak"),    # scene transitions (soft)
-    "impact":        ("impact.mp3",        1.30, 0.01, 0.04, 1.24, "onset"),   # soft low thud / emphasis
+    "impact":        ("impact.mp3",        1.30, 0.00, 0.07, 1.01, "onset"),   # low drum boom / emphasis (synth, make_sfx_kit.py)
     "pop":           ("pop.mp3",           0.24, 0.07, 0.09, 0.12, "onset"),   # pop-ups, small reveals
     "click":         ("click.mp3",         0.16, 0.00, 0.03, 0.13, "onset"),   # UI tap, selection
     "ding":          ("ding.mp3",          1.60, 0.04, 0.11, 0.85, "onset"),   # right answer, idea, notification
@@ -41,18 +41,18 @@ VOCAB: dict[str, tuple[str, float, float, float, float, str]] = {
     "pop_bright":    ("pop_bright.mp3",    0.22, 0.00, 0.00, 0.07, "onset"),   # mark / pop-up appears
     "bubble":        ("bubble.mp3",        0.30, 0.00, 0.00, 0.16, "onset"),   # playful blip
     "sparkle":       ("sparkle.mp3",       1.00, 0.00, 0.33, 0.79, "onset"),   # reveal, aha, a good turn
-    "thump":         ("thump.mp3",         0.50, 0.00, 0.00, 0.42, "onset"),   # punchy hit: hook line, myth claim
+    "thump":         ("thump.mp3",         0.50, 0.00, 0.01, 0.38, "onset"),   # punchy hit: hook line, myth claim
     "snap":          ("snap.mp3",          0.22, 0.00, 0.00, 0.04, "onset"),   # finger snap, a beat
     "level_up":      ("level_up.mp3",      1.10, 0.00, 0.28, 0.83, "onset"),   # payoff / last scene
     "boing":         ("boing.mp3",         0.60, 0.00, 0.00, 0.51, "onset"),   # silly / surprising
-    "hit_big":       ("hit_big.mp3",       1.30, 0.00, 0.02, 1.27, "onset"),   # THE hook hit: crack + sub boom + ring, lands on the first word
+    "hit_big":       ("hit_big.mp3",       1.60, 0.00, 0.06, 1.58, "onset"),   # THE hook hit: big drum boom + sub + hall tail, lands on the first word
 }
 PEAK_ALIGNED = {"whoosh", "riser", "swish", "whoosh_fast", "swipe_up"}        # these land their loudest moment on the cue
 TRANSITION_NAMES = {"whoosh", "swish", "whoosh_fast", "swipe_up"}
 
 # "lively" sound design: the older sounds are swapped for the bright, short ones above (applied by timeline.py when the
 # channel profile says sfx.lively: true). Everything not listed keeps its own sound.
-_KIT_FILES = {f"{n}.mp3" for n in ("swish", "whoosh_fast", "swipe_up", "pop_bright", "bubble", "sparkle", "thump", "snap", "level_up", "boing", "hit_big")}
+_KIT_FILES = {f"{n}.mp3" for n in ("swish", "whoosh_fast", "swipe_up", "pop_bright", "bubble", "sparkle", "thump", "snap", "level_up", "boing", "hit_big", "impact")}
 LIVELY_SWAP = {"impact": "thump", "pop": "pop_bright", "click": "snap", "ding": "sparkle", "heartbeat": "thump", "paper": "snap",
                "coins": "sparkle", "cash_register": "sparkle", "crowd": "boing", "riser": "swipe_up", "cheer": "level_up"}
 LIVELY_TRANSITIONS = ["swish", "whoosh_fast", "swipe_up", "swish", "whoosh_fast"]
