@@ -414,7 +414,7 @@ def _sentence_speed(sent: str, base: float, idx: int, n: int, dialogue: bool) ->
     return max(0.78, min(1.25, sp))
 
 
-def kokoro_narrator_run(text: str, out_path: Path, voice: str, speed: float, pause_scale: float = 1.0, dialogue: bool = False) -> dict:
+def kokoro_narrator_run(text: str, out_path: Path, voice: str, speed: float, pause_scale: float = 1.0, dialogue: bool = False, tone: dict | None = None) -> dict:
     """The main narrator in Kokoro: one sentence at a time (each keeps its own natural intonation), joined with pauses that follow the
     punctuation, never a fixed gap. Word times are exact per sentence (its real start in the joined audio), then checked against the audio
     itself like every other voice. Returns {"audio": float32 24 kHz, "words": [{word,start,end}]}."""
@@ -423,6 +423,9 @@ def kokoro_narrator_run(text: str, out_path: Path, voice: str, speed: float, pau
     lang = _kokoro_lang(voice)
     parts, words, t = [], [], 0.0
     sents = _sentences(text)
+    tn = tone or NO_TONE
+    speed = float(speed) * float(tn.get("speed", 1.0))
+    pause_scale = float(pause_scale) * float(tn.get("pause", 1.0))
     for i, sent in enumerate(sents):
         samples, sr = eng.create(_prep_tts_text(sent), voice=voice, speed=_sentence_speed(sent, speed, i, len(sents), dialogue), lang=lang)
         x = np.asarray(samples, dtype=np.float32)
@@ -484,6 +487,30 @@ def kokoro_line(text: str, out_path: Path, voice: str, speed: float = 1.0) -> di
     return {"audio": x, "words": words}
 
 
+# HOW A LINE IS SAID. Real people do not read every line the same way: a proud claim is steady, a defensive comeback jumps in fast, a shocked
+# reaction waits a beat and slows down, a dry remark lands slowly after a pause. Each tone changes the pace, the pauses inside the line, the
+# silence before it (negative = it cuts in quickly) and its level. The tone comes from the job (Job Tweaks derives it from who speaks and
+# where the line sits in the argument); a line without a tone is read as before.
+TONES = {
+    "proud":     dict(speed=1.02, pause=0.90, pre=0.00,  gain_db=0.5),
+    "excited":   dict(speed=1.08, pause=0.70, pre=-0.04, gain_db=1.0),
+    "defensive": dict(speed=1.08, pause=0.60, pre=-0.08, gain_db=0.8),
+    "annoyed":   dict(speed=1.05, pause=0.70, pre=-0.04, gain_db=0.5),
+    "doubtful":  dict(speed=0.94, pause=1.15, pre=0.10,  gain_db=-0.5),
+    "shocked":   dict(speed=0.90, pause=1.30, pre=0.30,  gain_db=-0.3),
+    "amused":    dict(speed=1.00, pause=1.00, pre=0.04,  gain_db=0.0),
+    "calm":      dict(speed=0.98, pause=1.00, pre=0.04,  gain_db=0.0),
+    "serious":   dict(speed=0.94, pause=1.10, pre=0.06,  gain_db=0.0),
+    "dry":       dict(speed=0.93, pause=1.15, pre=0.16,  gain_db=-0.5),
+    "gentle":    dict(speed=0.95, pause=1.10, pre=0.08,  gain_db=-1.0),
+}
+NO_TONE = dict(speed=1.0, pause=1.0, pre=0.0, gain_db=0.0)
+
+
+def tone_of(seg) -> dict:
+    return TONES.get(str((seg or {}).get("tone", "") or "").strip().lower(), NO_TONE)
+
+
 def _clean_segments(segments: list) -> list:
     """Normalise to [{speaker, text}] and merge neighbours with the same speaker (one TTS call per run)."""
     out = []
@@ -493,10 +520,12 @@ def _clean_segments(segments: list) -> list:
             continue
         _sp = str(s.get("speaker", "main")).strip().upper()
         sp = "A" if _sp in ("A", "KOKORO", "CHARACTER_A") else ("B" if _sp in ("B", "CHARACTER_B") else "main")
-        if out and out[-1]["speaker"] == sp:
+        tone = str(s.get("tone", "") or "").strip().lower()
+        if out and out[-1]["speaker"] == sp and (not tone or not out[-1].get("tone") or tone == out[-1].get("tone")):
             out[-1]["text"] += " " + t
+            out[-1]["tone"] = out[-1].get("tone") or tone
         else:
-            out.append({"speaker": sp, "text": t})
+            out.append({"speaker": sp, "text": t, "tone": tone})
     return out
 
 
@@ -565,12 +594,13 @@ def narrate_two_voices(script: str, beats: list[dict], vo, out_dir: Path) -> dic
     main_rms = None
     pending_a = []                         # Kokoro audio is levelled against the main voice once that is known
     kinds = []                             # 'gap' | 'A' | 'N' (Kokoro narrator) | 'main' (Chatterbox), parallel to parts (the studio polish treats the voices differently)
+    tone_db = {}                           # part index -> level change of its tone (applied after the voices are levelled to each other)
     for i, sg in enumerate(segs):
         used_kokoro = False
         if sg["speaker"] == "A":
             try:
                 try:
-                    r = kokoro_narrator_run(sg["text"], out_dir / f"seg{i}_a.wav", kvoice, float(vo.kokoro_speed), 0.6, dialogue=True)
+                    r = kokoro_narrator_run(sg["text"], out_dir / f"seg{i}_a.wav", kvoice, float(vo.kokoro_speed), 0.6, dialogue=True, tone=tone_of(sg))
                 except Exception as ex2:  # noqa
                     print(f"[kokoro] sentence delivery failed ({ex2}); whole line at once", flush=True)
                     r = kokoro_line(sg["text"], out_dir / f"seg{i}_a.wav", kvoice, vo.kokoro_speed)
@@ -585,7 +615,7 @@ def narrate_two_voices(script: str, beats: list[dict], vo, out_dir: Path) -> dic
                 _dlg = sg["speaker"] == "B"      # a line of the argument: quicker and tighter than the story narration
                 r = kokoro_narrator_run(sg["text"], out_dir / f"seg{i}_n.wav", nvoice,
                                         float(vo.narrator_speed) * (1.06 if _dlg else 1.0),
-                                        float(vo.narrator_pause_scale) * (0.6 if _dlg else 1.0), dialogue=_dlg)
+                                        float(vo.narrator_pause_scale) * (0.6 if _dlg else 1.0), dialogue=_dlg, tone=tone_of(sg))
                 x, w = r["audio"], r["words"]
                 used_narrator = True
             except Exception as ex:  # noqa
@@ -602,7 +632,7 @@ def narrate_two_voices(script: str, beats: list[dict], vo, out_dir: Path) -> dic
         if main_rms is None and not used_kokoro:
             main_rms = _rms(x)
         if parts:
-            g_s = _turn_gap(segs[i - 1]["speaker"], sg["speaker"], max(0, int(vo.gap_ms)) / 1000.0)
+            g_s = max(0.05, _turn_gap(segs[i - 1]["speaker"], sg["speaker"], max(0, int(vo.gap_ms)) / 1000.0) + float(tone_of(sg).get("pre", 0.0)))
             gap_i = np.zeros(int(SR * g_s), dtype=np.float32)
             parts.append(gap_i)
             kinds.append("gap")
@@ -611,6 +641,8 @@ def narrate_two_voices(script: str, beats: list[dict], vo, out_dir: Path) -> dic
             words.append({"word": q["word"], "start": t + float(q["start"]), "end": t + float(q["end"])})
         if used_kokoro:
             pending_a.append(len(parts))
+        if (used_kokoro or used_narrator) and abs(float(tone_of(sg).get("gain_db", 0.0))) > 1e-6:
+            tone_db[len(parts)] = float(tone_of(sg)["gain_db"])
         parts.append(x)
         kinds.append("A" if used_kokoro else ("N" if used_narrator else "main"))
         t += len(x) / SR
@@ -629,6 +661,12 @@ def narrate_two_voices(script: str, beats: list[dict], vo, out_dir: Path) -> dic
             if pk > 0.95:                                      # soft ceiling instead of hard clipping
                 xa = xa * (0.95 / pk)
             parts[pi] = xa.astype(np.float32)
+    for pi, db in tone_db.items():                              # a shocked line a touch softer, an excited one a touch bolder (soft ceiling, never clipped)
+        xt = parts[pi] * float(10 ** (db / 20.0))
+        pk = float(np.max(np.abs(xt))) if len(xt) else 0.0
+        if pk > 0.95:
+            xt = xt * (0.95 / pk)
+        parts[pi] = xt.astype(np.float32)
     out = out_dir / "voice.wav"
     audio, out_sr = None, SR
     if parts and os.environ.get("STUDIO_VOICE", "1") != "0" and getattr(vo, "studio", True) is not False:
