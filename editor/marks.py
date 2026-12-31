@@ -53,6 +53,14 @@ def ink_grid(src, aspect: float, gw: int = GRID_W):
         ink = np.abs(arr - bg).max(axis=2) > 38
         cell = ink.reshape(gh, S, gw, S).mean(axis=(1, 3)) >= 0.04
         frac = float(cell.mean())
+        if frac >= 0.40:
+            # a painted room (walls, floor, shading) differs from the border colour almost everywhere, so "any difference" says nothing.
+            # What an arrow must not cross are the dark ink outlines of the figures and objects: look at those only.
+            lum = 0.299 * arr[:, :, 0] + 0.587 * arr[:, :, 1] + 0.114 * arr[:, :, 2]
+            dcell = (lum < 95).reshape(gh, S, gw, S).mean(axis=(1, 3)) >= 0.05
+            dfrac = float(dcell.mean())
+            if dfrac < 0.35:
+                cell, frac = dcell, dfrac
         d = cell.copy()
         d[1:, :] |= cell[:-1, :]; d[:-1, :] |= cell[1:, :]; d[:, 1:] |= cell[:, :-1]; d[:, :-1] |= cell[:, 1:]
         return d.tolist(), frac
@@ -222,6 +230,10 @@ def _arrow_heuristic(kind, bx0, bx1, by0, by1, cx, cy, VBH):
         space = {k: v - 40 for k, v in space.items()}
     horiz = {k: v for k, v in space.items() if k in ("left", "right") and v >= 190}
     side = max(horiz, key=horiz.get) if horiz else max(space, key=space.get)
+    # the subject of a line stands in the middle of the picture with a character on each side: an arrow coming from the side would run
+    # across a character. From above (or below) the middle is free.
+    if 0.30 * VBW <= cx <= 0.70 * VBW and (space["top"] >= 150 or space["bottom"] >= 150):
+        side = "top" if space["top"] >= 150 else "bottom"
     gap = 16 + (26 if kind == "both" else 0)
     length = max(150.0, min(300.0, space[side] - 30))
     lat = 70.0 if side in ("left", "right") else 90.0
