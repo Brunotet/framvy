@@ -1,0 +1,33 @@
+name: voice-phonon
+# Phonon 31M male/British voice round; mp3s go to the branch `voicebakeoff2`.
+on:
+  push:
+    branches: [voice-bakeoff]
+    paths: [".github/workflows/voice-phonon.yml", "scripts/voice_bakeoff.py"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  phonon:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          command -v ffmpeg || (sudo apt-get update -q && sudo apt-get install -y --no-install-recommends ffmpeg)
+          mkdir -p out
+          python -m venv /tmp/v_phonon
+          /tmp/v_phonon/bin/pip install -q ptts numpy
+          /tmp/v_phonon/bin/python scripts/voice_bakeoff.py phonon2 out 2>&1 | grep -E "^(OK|FAIL)|Error" | head -40
+      - name: publish to branch voicebakeoff2
+        if: ${{ always() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          d=$(mktemp -d); cp out/* "$d"/ 2>/dev/null || true
+          cd "$d"; git init -q; git checkout -q -b voicebakeoff2
+          git config user.name "preview"; git config user.email "preview@users.noreply.github.com"
+          git add . && git commit -qm "phonon voices" && git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" voicebakeoff2 || true

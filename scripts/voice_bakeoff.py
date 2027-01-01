@@ -45,6 +45,9 @@ PLAN = {
     "kokoro": dict(A="am_puck", B="bm_daniel", N="bm_daniel", menu=["bm_daniel", "am_michael", "af_heart", "bf_emma"]),
     "pocket": dict(A="marius", B="javert", N="jean", menu=["jean", "javert", "marius", "alba", "eponine"]),
     "phonon": dict(A="Toby", B="Zoey", N="Toby", menu=["Toby", "Zoey", "Juniper", "Harper", "Freya"]),
+    "phonon2": dict(A="Easton", B="Edwin", N="Edwin",
+                    more=[dict(A="Micah", B="Miles", N="Miles"), dict(A="Russell", B="Preston", N="Preston")],
+                    menu=["Miles", "Sterling", "Preston", "Trevor", "Edwin", "Teddy", "Hugh", "Spencer", "Alfie", "Toby"]),
     "edge": dict(A="en-US-AndrewMultilingualNeural", B="en-US-AvaMultilingualNeural", N="en-GB-RyanNeural",
                  menu=["en-GB-RyanNeural", "en-US-AndrewMultilingualNeural", "en-US-BrianMultilingualNeural", "en-US-GuyNeural", "en-GB-ThomasNeural"]),
     "kitten": dict(A="Jasper", B="Bella", N="Hugo", menu=["Hugo", "Jasper", "Leo", "Bruno", "Luna"]),
@@ -201,7 +204,7 @@ class Kitten:
         return np.asarray(x, dtype=np.float32).reshape(-1), 24000
 
 
-ENGINES = {"kokoro": Kokoro, "pocket": Pocket, "phonon": Phonon, "edge": Edge, "kitten": Kitten}
+ENGINES = {"kokoro": Kokoro, "pocket": Pocket, "phonon": Phonon, "phonon2": Phonon, "edge": Edge, "kitten": Kitten}
 
 
 # ------------------------------------------------------------------ rendering like the pipeline: one sentence at a time, pauses from punctuation
@@ -260,6 +263,8 @@ def main():
     report["load_s"] = round(time.time() - t0, 1)
     voices = {"A": plan["A"], "B": plan["B"], "N": plan["N"]}
     jobs = [(f"{name}__dialogue__A-{plan['A']}_B-{plan['B']}_N-{plan['N']}", DIALOGUE, voices)]
+    for m in plan.get("more", []):
+        jobs.append((f"{name}__dialogue__A-{m['A']}_B-{m['B']}_N-{m['N']}", DIALOGUE, dict(m)))
     for v in plan["menu"]:
         jobs.append((f"{name}__narrator__{v}", [("main", NARRATION)], {"A": v, "B": v, "N": v}))
     for fname, segs, vv in jobs:
