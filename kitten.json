@@ -1,0 +1,49 @@
+{
+ "engine": "kitten",
+ "files": [
+  {
+   "file": "kitten__dialogue__A-Jasper_B-Bella_N-Hugo.mp3",
+   "audio_s": 30.8,
+   "synth_s": 7.5,
+   "rtf": 0.244,
+   "peak": 0.899
+  },
+  {
+   "file": "kitten__narrator__Hugo.mp3",
+   "audio_s": 25.1,
+   "synth_s": 6.0,
+   "rtf": 0.241,
+   "peak": 0.863
+  },
+  {
+   "file": "kitten__narrator__Jasper.mp3",
+   "audio_s": 24.8,
+   "synth_s": 6.1,
+   "rtf": 0.246,
+   "peak": 0.803
+  },
+  {
+   "file": "kitten__narrator__Leo.mp3",
+   "audio_s": 32.6,
+   "synth_s": 7.7,
+   "rtf": 0.237,
+   "peak": 0.769
+  },
+  {
+   "file": "kitten__narrator__Bruno.mp3",
+   "audio_s": 25.7,
+   "synth_s": 6.1,
+   "rtf": 0.24,
+   "peak": 0.899
+  },
+  {
+   "file": "kitten__narrator__Luna.mp3",
+   "audio_s": 27.7,
+   "synth_s": 6.5,
+   "rtf": 0.236,
+   "peak": 0.974
+  }
+ ],
+ "errors": [],
+ "load_s": 5.5
+}

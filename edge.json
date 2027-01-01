@@ -1,0 +1,49 @@
+{
+ "engine": "edge",
+ "files": [
+  {
+   "file": "edge__dialogue__A-en-US-AndrewMultilingualNeural_B-en-US-AvaMultilingualNeural_N-en-GB-RyanNeural.mp3",
+   "audio_s": 24.5,
+   "synth_s": 57.6,
+   "rtf": 2.35,
+   "peak": 0.694
+  },
+  {
+   "file": "edge__narrator__en-GB-RyanNeural.mp3",
+   "audio_s": 23.4,
+   "synth_s": 14.7,
+   "rtf": 0.629,
+   "peak": 0.593
+  },
+  {
+   "file": "edge__narrator__en-US-AndrewMultilingualNeural.mp3",
+   "audio_s": 23.4,
+   "synth_s": 69.2,
+   "rtf": 2.961,
+   "peak": 0.618
+  },
+  {
+   "file": "edge__narrator__en-US-BrianMultilingualNeural.mp3",
+   "audio_s": 25.4,
+   "synth_s": 15.7,
+   "rtf": 0.617,
+   "peak": 0.717
+  },
+  {
+   "file": "edge__narrator__en-US-GuyNeural.mp3",
+   "audio_s": 22.6,
+   "synth_s": 8.1,
+   "rtf": 0.358,
+   "peak": 0.902
+  },
+  {
+   "file": "edge__narrator__en-GB-ThomasNeural.mp3",
+   "audio_s": 23.4,
+   "synth_s": 11.2,
+   "rtf": 0.477,
+   "peak": 0.593
+  }
+ ],
+ "errors": [],
+ "load_s": 0.2
+}

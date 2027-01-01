@@ -1,0 +1,49 @@
+{
+ "engine": "phonon",
+ "files": [
+  {
+   "file": "phonon__dialogue__A-Toby_B-Zoey_N-Toby.mp3",
+   "audio_s": 23.4,
+   "synth_s": 5.6,
+   "rtf": 0.241,
+   "peak": 0.595
+  },
+  {
+   "file": "phonon__narrator__Toby.mp3",
+   "audio_s": 22.5,
+   "synth_s": 3.9,
+   "rtf": 0.172,
+   "peak": 0.603
+  },
+  {
+   "file": "phonon__narrator__Zoey.mp3",
+   "audio_s": 22.0,
+   "synth_s": 3.9,
+   "rtf": 0.176,
+   "peak": 0.63
+  },
+  {
+   "file": "phonon__narrator__Juniper.mp3",
+   "audio_s": 23.3,
+   "synth_s": 4.8,
+   "rtf": 0.205,
+   "peak": 0.568
+  },
+  {
+   "file": "phonon__narrator__Harper.mp3",
+   "audio_s": 22.6,
+   "synth_s": 4.5,
+   "rtf": 0.199,
+   "peak": 0.477
+  },
+  {
+   "file": "phonon__narrator__Freya.mp3",
+   "audio_s": 21.7,
+   "synth_s": 4.5,
+   "rtf": 0.205,
+   "peak": 0.659
+  }
+ ],
+ "errors": [],
+ "load_s": 2.5
+}

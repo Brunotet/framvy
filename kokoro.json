@@ -1,0 +1,42 @@
+{
+ "engine": "kokoro",
+ "files": [
+  {
+   "file": "kokoro__dialogue__A-am_puck_B-bm_daniel_N-bm_daniel.mp3",
+   "audio_s": 26.1,
+   "synth_s": 11.9,
+   "rtf": 0.454,
+   "peak": 1.003
+  },
+  {
+   "file": "kokoro__narrator__bm_daniel.mp3",
+   "audio_s": 24.8,
+   "synth_s": 11.2,
+   "rtf": 0.451,
+   "peak": 0.709
+  },
+  {
+   "file": "kokoro__narrator__am_michael.mp3",
+   "audio_s": 25.6,
+   "synth_s": 12.2,
+   "rtf": 0.476,
+   "peak": 0.723
+  },
+  {
+   "file": "kokoro__narrator__af_heart.mp3",
+   "audio_s": 22.8,
+   "synth_s": 10.6,
+   "rtf": 0.463,
+   "peak": 0.706
+  },
+  {
+   "file": "kokoro__narrator__bf_emma.mp3",
+   "audio_s": 23.2,
+   "synth_s": 11.1,
+   "rtf": 0.48,
+   "peak": 0.998
+  }
+ ],
+ "errors": [],
+ "load_s": 0.9
+}
