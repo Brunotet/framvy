@@ -272,9 +272,73 @@ def narrate(script: str, beats: list[dict], vo, out_dir: Path) -> dict:
 
 
 # ---------------------------------------------------------------- second voice: Kokoro (free, open source) -----
+# Phonon 31M (Gradium, Apache-2.0, 64 MB, CPU only): scores above Kokoro in listener ratings and ran about twice as fast on the runner.
+# Selected with env VOICE_ENGINE=phonon (or voiceover.voice_engine). It has no speed setting, so the pace is applied afterwards with a
+# pitch-preserving time stretch. Voice names may be Kokoro names (mapped to a Phonon voice) or Phonon names (Miles, Easton, Edwin...).
+PHONON_FOR_KOKORO = {"am_puck": "Easton", "am_michael": "Micah", "am_adam": "Russell", "am_eric": "Trevor", "bm_daniel": "Miles",
+                     "bm_george": "Hugh", "bm_lewis": "Spencer", "bm_fable": "Edwin"}
+PHONON_A, PHONON_N = "Easton", "Miles"
+_PHONON = None
+
+
+class _PhononEngine:
+    """Same call as kokoro_onnx.Kokoro.create -> (float32 samples, sample rate), so the narrator code does not care which engine it has."""
+    SR = 24000
+
+    def __init__(self):
+        import ptts
+        self.tts = ptts.TTS(lang="en")
+        self.bad = set()
+
+    def _voice(self, voice: str) -> str:
+        v = str(voice or "")
+        if v in PHONON_FOR_KOKORO:
+            return PHONON_FOR_KOKORO[v]
+        if "_" in v and len(v) <= 12 and v[:2] in ("am", "af", "bm", "bf"):       # another Kokoro voice: keep the accent/gender family
+            return "Miles" if v.startswith(("am", "bm")) else ("Harper" if v.startswith("af") else "Imogen")
+        return v[:1].upper() + v[1:] if v else PHONON_N
+
+    @staticmethod
+    def _stretch(x, speed: float, sr: int = 24000):
+        import subprocess
+        import numpy as np
+        sp = max(0.5, min(2.0, float(speed)))
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-f", "f32le", "-ar", str(sr), "-ac", "1", "-i", "pipe:0",
+                              "-af", f"atempo={sp:.4f}", "-f", "f32le", "-ar", str(sr), "-ac", "1", "pipe:1"],
+                             input=np.asarray(x, dtype=np.float32).tobytes(), capture_output=True, check=True).stdout
+        return np.frombuffer(raw, dtype=np.float32).copy()
+
+    def create(self, text, voice=None, speed=1.0, lang=None):
+        import numpy as np
+        name = self._voice(voice)
+        try:
+            x = self.tts.synth(text, voice=name)
+        except Exception as ex:  # noqa
+            if name in self.bad or name == PHONON_N:
+                raise
+            self.bad.add(name)
+            print(f"[phonon] voice {name!r} failed ({str(ex)[:100]}); using {PHONON_N}", flush=True)
+            x = self.tts.synth(text, voice=PHONON_N)
+        x = np.asarray(x, dtype=np.float32).reshape(-1)
+        if abs(float(speed) - 1.0) > 0.01:
+            x = self._stretch(x, speed, self.SR)
+        return x, self.SR
+
+
 def _kokoro_engine():
-    """Kokoro-82M through kokoro-onnx (CPU, no GPU, no API key). Model files come from the project's GitHub release."""
-    global _KOKORO
+    """The voice engine behind the narrator and voice A: Kokoro-82M through kokoro-onnx (CPU, no GPU, no API key; model files come from
+    the project's GitHub release), or Phonon when VOICE_ENGINE=phonon (falls back to Kokoro if it cannot load)."""
+    global _KOKORO, _PHONON
+    if str(os.environ.get("VOICE_ENGINE", "kokoro")).lower() == "phonon":
+        if _PHONON is None:
+            try:
+                _PHONON = _PhononEngine()
+                print("[voice] engine: Phonon 31M", flush=True)
+            except Exception as ex:  # noqa
+                print(f"[voice] Phonon unavailable ({str(ex)[:120]}); using Kokoro", flush=True)
+                _PHONON = False
+        if _PHONON:
+            return _PHONON
     if _KOKORO is not None:
         return _KOKORO
     from kokoro_onnx import Kokoro
@@ -585,9 +649,12 @@ def narrate_two_voices(script: str, beats: list[dict], vo, out_dir: Path) -> dic
     segs = _clean_segments(vo.segments)
     if not segs:
         raise ValueError("voiceover.segments is empty")
-    kvoice = vo.kokoro_voice or os.environ.get("KOKORO_VOICE") or "am_puck"
+    if getattr(vo, "voice_engine", None):
+        os.environ["VOICE_ENGINE"] = str(vo.voice_engine).lower()
+    _ph = str(os.environ.get("VOICE_ENGINE", "kokoro")).lower() == "phonon"
+    kvoice = vo.kokoro_voice or os.environ.get("KOKORO_VOICE") or ("am_puck" if not _ph else PHONON_A)
     kokoro_main = str(getattr(vo, "narrator_engine", "chatterbox")).lower() == "kokoro"
-    nvoice = vo.narrator_voice or os.environ.get("NARRATOR_VOICE") or "bm_daniel"
+    nvoice = vo.narrator_voice or os.environ.get("NARRATOR_VOICE") or ("bm_daniel" if not _ph else PHONON_N)
     gap = np.zeros(int(SR * max(0, int(vo.gap_ms)) / 1000), dtype=np.float32)
     notes, parts, words, t = [], [], [], 0.0
     out_dir.mkdir(parents=True, exist_ok=True)
