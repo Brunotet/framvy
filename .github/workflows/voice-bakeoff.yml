@@ -1,0 +1,66 @@
+name: voice-bakeoff
+# Same lines, several CPU-only voice engines, levelled the same way; mp3s + a report go to the branch `voicebakeoff`.
+on:
+  push:
+    branches: [voice-bakeoff]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  bake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: ffmpeg + espeak
+        run: |
+          command -v ffmpeg || (sudo apt-get update -q && sudo apt-get install -y --no-install-recommends ffmpeg)
+          sudo apt-get install -y --no-install-recommends espeak-ng || true
+          mkdir -p out
+      - name: kokoro (baseline)
+        continue-on-error: true
+        run: |
+          python -m venv /tmp/v_kokoro
+          /tmp/v_kokoro/bin/pip install -q "kokoro-onnx>=0.4" numpy scipy
+          mkdir -p ~/.cache/kokoro
+          for f in kokoro-v1.0.onnx voices-v1.0.bin; do curl -sL -o ~/.cache/kokoro/$f https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/$f; done
+          /tmp/v_kokoro/bin/python scripts/voice_bakeoff.py kokoro out 2>&1 | tail -40
+      - name: phonon 31M (Gradium)
+        continue-on-error: true
+        run: |
+          python -m venv /tmp/v_phonon
+          /tmp/v_phonon/bin/pip install -q ptts numpy
+          /tmp/v_phonon/bin/ptts --list-voices 2>&1 | head -80 || true
+          /tmp/v_phonon/bin/python scripts/voice_bakeoff.py phonon out 2>&1 | tail -80
+      - name: pocket tts (Kyutai)
+        continue-on-error: true
+        run: |
+          python -m venv /tmp/v_pocket
+          /tmp/v_pocket/bin/pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          /tmp/v_pocket/bin/pip install -q pocket-tts numpy scipy
+          /tmp/v_pocket/bin/python scripts/voice_bakeoff.py pocket out 2>&1 | tail -60
+      - name: edge neural voices (Microsoft)
+        continue-on-error: true
+        run: |
+          python -m venv /tmp/v_edge
+          /tmp/v_edge/bin/pip install -q edge-tts numpy
+          /tmp/v_edge/bin/python scripts/voice_bakeoff.py edge out 2>&1 | tail -40
+      - name: kitten tts mini
+        continue-on-error: true
+        run: |
+          python -m venv /tmp/v_kitten
+          /tmp/v_kitten/bin/pip install -q https://github.com/KittenML/KittenTTS/releases/download/0.8.1/kittentts-0.8.1-py3-none-any.whl numpy soundfile
+          /tmp/v_kitten/bin/python scripts/voice_bakeoff.py kitten out 2>&1 | tail -40
+      - name: publish to branch voicebakeoff
+        if: ${{ always() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la out || true
+          d=$(mktemp -d); cp out/* "$d"/ 2>/dev/null || true
+          cd "$d"; git init -q; git checkout -q -b voicebakeoff
+          git config user.name "preview"; git config user.email "preview@users.noreply.github.com"
+          git add . && git commit -qm "voice bakeoff" && git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" voicebakeoff || true
