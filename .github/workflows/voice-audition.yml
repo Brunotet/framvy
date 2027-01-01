@@ -2,9 +2,6 @@ name: voice-audition
 # Renders the SAME short two-character script with several Kokoro voice pairs (A = believer, B/narrator = the main voice), through the real
 # narration code (dialogue speed, turn gaps, cinematic story pauses, cold-open lead-in), and publishes mp3s to the branch `voiceaudition`.
 on:
-  push:
-    branches: [voice-phonon-engine]
-    paths: [".github/workflows/voice-audition.yml", "editor/voice.py"]
   workflow_dispatch:
     inputs:
       engine:
