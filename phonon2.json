@@ -1,0 +1,98 @@
+{
+ "engine": "phonon2",
+ "files": [
+  {
+   "file": "phonon2__dialogue__A-Easton_B-Edwin_N-Edwin.mp3",
+   "audio_s": 22.6,
+   "synth_s": 4.2,
+   "rtf": 0.188,
+   "peak": 0.68
+  },
+  {
+   "file": "phonon2__dialogue__A-Micah_B-Miles_N-Miles.mp3",
+   "audio_s": 23.2,
+   "synth_s": 4.3,
+   "rtf": 0.184,
+   "peak": 0.569
+  },
+  {
+   "file": "phonon2__dialogue__A-Russell_B-Preston_N-Preston.mp3",
+   "audio_s": 23.2,
+   "synth_s": 4.2,
+   "rtf": 0.181,
+   "peak": 0.608
+  },
+  {
+   "file": "phonon2__narrator__Miles.mp3",
+   "audio_s": 22.2,
+   "synth_s": 3.4,
+   "rtf": 0.154,
+   "peak": 0.61
+  },
+  {
+   "file": "phonon2__narrator__Sterling.mp3",
+   "audio_s": 21.7,
+   "synth_s": 3.7,
+   "rtf": 0.172,
+   "peak": 0.548
+  },
+  {
+   "file": "phonon2__narrator__Preston.mp3",
+   "audio_s": 23.0,
+   "synth_s": 3.5,
+   "rtf": 0.151,
+   "peak": 0.837
+  },
+  {
+   "file": "phonon2__narrator__Trevor.mp3",
+   "audio_s": 23.0,
+   "synth_s": 3.9,
+   "rtf": 0.168,
+   "peak": 0.646
+  },
+  {
+   "file": "phonon2__narrator__Edwin.mp3",
+   "audio_s": 22.6,
+   "synth_s": 3.5,
+   "rtf": 0.154,
+   "peak": 0.725
+  },
+  {
+   "file": "phonon2__narrator__Teddy.mp3",
+   "audio_s": 23.2,
+   "synth_s": 3.7,
+   "rtf": 0.158,
+   "peak": 0.543
+  },
+  {
+   "file": "phonon2__narrator__Hugh.mp3",
+   "audio_s": 22.5,
+   "synth_s": 3.6,
+   "rtf": 0.162,
+   "peak": 0.959
+  },
+  {
+   "file": "phonon2__narrator__Spencer.mp3",
+   "audio_s": 22.6,
+   "synth_s": 3.7,
+   "rtf": 0.162,
+   "peak": 0.604
+  },
+  {
+   "file": "phonon2__narrator__Alfie.mp3",
+   "audio_s": 21.6,
+   "synth_s": 3.7,
+   "rtf": 0.171,
+   "peak": 0.774
+  },
+  {
+   "file": "phonon2__narrator__Toby.mp3",
+   "audio_s": 22.5,
+   "synth_s": 3.7,
+   "rtf": 0.163,
+   "peak": 0.603
+  }
+ ],
+ "errors": [],
+ "load_s": 1.3
+}
