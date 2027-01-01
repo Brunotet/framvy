@@ -35,6 +35,10 @@ on:
         description: "Manual test: URL of a job JSON file"
         required: false
         default: ""
+      voice_engine:
+        description: "kokoro (default) or phonon (more natural voices, CPU only)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -125,6 +129,7 @@ jobs:
           RENDER_ID: ${{ inputs.render_id }}
           CHANNEL: ${{ inputs.channel }}
           SKIP_UPLOAD: ${{ inputs.skip_upload }}
+          VOICE_ENGINE: ${{ inputs.voice_engine }}        # "" or "kokoro" = Kokoro, "phonon" = Phonon 31M
           STEMS: ${{ inputs.skip_upload == 'true' && '1' || '0' }}     # test renders keep the separate sound tracks (voice, music) for measuring
           MODAL_TTS_URL: ${{ secrets.MODAL_TTS_URL }}        # optional: defaults to your Chatterbox endpoint
           QWEN_IMAGE_URL: ${{ secrets.QWEN_IMAGE_URL }}      # optional: defaults to your Qwen Image 2.1 endpoint

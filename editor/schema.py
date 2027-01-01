@@ -39,6 +39,7 @@ class Voiceover(_Base):
     # WHO SPEAKS THE MAIN LINES: "chatterbox" (Modal, the old behaviour) or "kokoro" (free, runs on the runner's CPU, same engine as voice A).
     # With "kokoro" the whole video is voiced by Kokoro; if Kokoro fails for a line it falls back to Chatterbox so a render is never lost.
     narrator_engine: str = "chatterbox"
+    voice_engine: Optional[str] = None      # "kokoro" (default) or "phonon" (more natural, CPU only); env VOICE_ENGINE is the fallback
     narrator_voice: Optional[str] = None    # Kokoro voice of the main narrator (default env NARRATOR_VOICE or bm_daniel: British male)
     narrator_speed: float = 0.93            # Kokoro speaking speed of the main narrator
     narrator_pause_scale: float = 1.0       # 1.0 = the default pauses between sentences (about 0.3 s after a full stop)

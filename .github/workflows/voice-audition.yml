@@ -4,6 +4,10 @@ name: voice-audition
 on:
   workflow_dispatch:
     inputs:
+      engine:
+        description: "kokoro or phonon"
+        default: "kokoro"
+        required: false
       pairs:
         description: "comma list of A:NARRATOR voice pairs"
         default: "am_puck:bm_daniel"
@@ -29,7 +33,8 @@ jobs:
           key: kokoro-onnx-v1.0
       - name: Render each pair
         env:
-          PAIRS: ${{ inputs.pairs }}
+          PAIRS: ${{ inputs.pairs || 'am_puck:bm_daniel,Easton:Miles,Micah:Miles' }}
+          VOICE_ENGINE: ${{ inputs.engine || 'phonon' }}
         run: |
           python - <<'PY'
           import os, sys, pathlib, shutil, subprocess
@@ -51,10 +56,11 @@ jobs:
           for pair in os.environ["PAIRS"].split(","):
               a, n = pair.strip().split(":")
               d = out_root / f"{a}__{n}"; d.mkdir(parents=True, exist_ok=True)
+              os.environ["VOICE_ENGINE"] = os.environ.get("VOICE_ENGINE", "kokoro")
               vo = Voiceover(script=script, segments=segs, narrator_engine="kokoro", kokoro_voice=a, narrator_voice=n,
                              kokoro_speed=1.04, narrator_speed=0.97)
               r = narrate(script, beats, vo, d)
-              mp3 = out_root / f"A-{a}__Narrator-{n}.mp3"
+              mp3 = out_root / f"{os.environ['VOICE_ENGINE']}__A-{a}__Narrator-{n}.mp3"
               subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(r["audio_path"]), "-ac", "1", "-b:a", "128k", str(mp3)], check=True)
               print(pair, [(round(b["start"], 2), round(b["end"], 2)) for b in r["beats"]])
           PY
